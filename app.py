@@ -1,9 +1,11 @@
 import csv, hashlib, hmac, io, json, os, re, secrets, smtplib, sqlite3, time
 from email.message import EmailMessage
+from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 import requests
 from flask import Flask, Response, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
+from smart import COLOUR_VOCAB, Ctx, keys_for, known_products, parse_comp, parse_query, parse_sku, resolve_colour, size_of, squash, title
 from ui_page import PAGE
 
 API, SITE = "https://api.onbuy.com/v2", 2000   # 2000 = OnBuy UK
@@ -51,6 +53,11 @@ for ddl in [
     "create index if not exists a_ts on activity(ts)",
     "create table if not exists listing(store text, sku text, norm text, stock integer, name text, image text, ver bigint, primary key(store, sku))",
     "create table if not exists storeinfo(store text primary key, loaded bigint)",
+    "create table if not exists sync(store text primary key, ver bigint, pos integer, started bigint, done integer)",
+    "create table if not exists words(kind text, alias text, canon text, src text, primary key(kind, alias))",
+    "create table if not exists skumap(sku text primary key, prod text, size text, colour text, qty integer, src text)",
+    "create table if not exists lparse(store text, sku text, idx integer, prod text, size text, c1 text, c2 text, qty integer, status text, tok text, primary key(store, sku, idx))",
+    "create index if not exists lp_a on lparse(prod, size)",
     "create table if not exists tokens(store text primary key, token text, exp bigint)",
     "create table if not exists throttle(k text, ts bigint)",
     "create index if not exists t_k on throttle(k)",
@@ -242,6 +249,7 @@ def put(store, rows, ver):
 def finish(store, ver):
     q("delete from listing where store=? and ver<?", (store, ver))
     q("insert into storeinfo values(?,?) on conflict(store) do update set loaded=excluded.loaded", (store, NOW()))
+    reparse(store=store)
 
 def when(t): return time.strftime("%d %b %H:%M", time.localtime(t)) if t else ""
 
@@ -261,6 +269,35 @@ def reload_():
     if done: finish(s["name"], ver)
     return jsonify(offset=offset, ver=ver, done=done)
 
+def sync_store(s, budget):
+    """Download one store's listings; progress is saved so a later run can continue."""
+    name = s["name"]
+    st = q("select * from sync where store=?", (name,), one=True)
+    if st and not st["done"] and NOW() - st["started"] < 6 * 3600: ver, pos = st["ver"], st["pos"]
+    else:
+        ver, pos = NOW(), 0
+        q("""insert into sync values(?,?,0,?,0) on conflict(store) do update set ver=excluded.ver, pos=0,
+             started=excluded.started, done=0""", (name, ver, ver))
+    head, t0, done = auth(s), time.time(), False
+    while time.time() - t0 < budget:
+        page = call("GET", "/listings", store=s, headers=head, params={"site_id": SITE, "limit": 100, "offset": pos}).get("results", [])
+        if not page: done = True; break
+        put(name, page, ver); pos += len(page)
+        q("update sync set pos=? where store=?", (pos, name))
+    if done: finish(name, ver); q("update sync set done=1 where store=?", (name,))
+    return {"store": name, "listings": pos, "finished": done}
+
+@app.get("/api/cron/sync")   # called every evening by Vercel Cron
+def cron_sync():
+    key = os.environ.get("CRON_SECRET", "")
+    if not key or not hmac.compare_digest(request.headers.get("Authorization", "").encode(), ("Bearer " + key).encode()):
+        return jsonify(error="Unauthorized"), 401
+    budget = float(os.environ.get("CRON_SECONDS", "200"))
+    def one(s):
+        try: return sync_store(s, budget)
+        except Exception as e: return {"store": s["name"], "error": str(e)[:200]}
+    with ThreadPoolExecutor(max(len(STORES), 1)) as pool: return jsonify(list(pool.map(one, STORES)))
+
 @app.post("/api/import")
 @need(admin=True)
 def import_():
@@ -274,17 +311,135 @@ def import_():
     finish(s["name"], ver)
     return jsonify(count=len(rows))
 
+# ---------- smart matching: the system learns what each SKU means ----------
+def load_ctx(with_skumap=True):
+    w = q("select kind, alias, canon from words")
+    return Ctx({r["alias"]: r["canon"] for r in w if r["kind"] == "colour"}, [r["alias"] for r in w if r["kind"] == "ignore"],
+               [re.split(r"\W+", s["name"].strip())[0] for s in STORES], {r["alias"]: r["canon"] for r in w if r["kind"] == "product"},
+               {r["sku"]: dict(r) for r in q("select * from skumap")} if with_skumap else {})
+
+def reparse(store=None, pairs=None):
+    """Work out product / size / colour for listings again (after a new list or a new rule)."""
+    c = load_ctx()
+    if pairs is None: targets = [(r["store"], r["sku"]) for r in q("select store, sku from listing" + (" where store=?" if store else ""), (store,) if store else ())]
+    else: targets = pairs
+    rows = [(s, k, *comp) for s, k in targets for comp in parse_sku(k, c)]
+    if pairs is not None: q("delete from lparse where store=? and sku=?", targets, many=True)
+    elif store: q("delete from lparse where store=?", (store,))
+    else: q("delete from lparse")
+    q("insert into lparse values(?,?,?,?,?,?,?,?,?,?)", rows, many=True)
+
+def upsert_word(kind, alias, canon, src="manual"):
+    q("insert into words values(?,?,?,?) on conflict(kind, alias) do update set canon=excluded.canon, src=excluded.src", (kind, alias, canon, src))
+
 @app.post("/api/search")
 @need()
 def search():
-    term = words(request.get_json()["sku"])
-    out = {s["name"]: [] for s in STORES}
+    raw = request.get_json()["sku"]; term = words(raw)
+    if not q("select 1 from lparse limit 1", one=True) and q("select 1 from listing limit 1", one=True): reparse()
+    ctx = load_ctx(False)
+    pq = parse_query(raw, ctx, known_products(ctx, [r["prod"] for r in q("select distinct prod from lparse where prod<>''")]))
+    found = {}
+    if pq:
+        sql, args = ("select l.store, l.sku, l.stock, l.name, l.image, min(p.idx) idx from lparse p join listing l "
+                     "on l.store=p.store and l.sku=p.sku where p.prod=?"), [pq["prod"]]
+        if pq["size"]: sql += " and p.size=?"; args.append(pq["size"])
+        if pq["keys"]:
+            ph = ",".join("?" * len(pq["keys"])); sql += f" and (p.c1 in ({ph}) or p.c2 in ({ph}) or p.tok in ({ph}))"; args += pq["keys"] * 3
+        for r in q(sql + " group by l.store, l.sku, l.stock, l.name, l.image order by l.store, l.sku limit 3000", args):
+            found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": r["idx"] > 0}
     if term.strip():
-        for r in q("select store, sku, stock, name, image from listing where norm like ? order by store, sku limit 3000", ("%" + term + "%",)):
-            out[r["store"]].append({k: r[k] for k in ("sku", "stock", "name", "image")})
+        # when the system understood the search, a listing it reads as a different colour or size (Milo Neutral vs Milo) stays out
+        sql, args = "select l.store, l.sku, l.stock, l.name, l.image from listing l where l.norm like ?", ["%" + term + "%"]
+        if pq:
+            sql = ("select l.store, l.sku, l.stock, l.name, l.image from listing l left join lparse p on p.store=l.store and p.sku=l.sku and p.idx=0 "
+                   "where l.norm like ? and (p.status is null or p.status<>'ok' or p.prod<>?)"); args.append(pq["prod"])
+        for r in q(sql + " order by l.store, l.sku limit 3000", args):
+            found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": False}
     tot = {r["store"]: r["n"] for r in q("select store, count(*) n from listing group by store")}
     info = {r["store"]: r["loaded"] for r in q("select * from storeinfo")}
-    return jsonify([{"store": n, "items": v, "total": tot.get(n, 0), "loaded": when(info.get(n)) or "not loaded"} for n, v in out.items()])
+    names = {r["alias"]: r["canon"] for r in q("select alias, canon from words where kind='pname'")}
+    out = [{"store": s["name"], "items": [v for v in found.values() if v["store"] == s["name"]], "total": tot.get(s["name"], 0),
+            "loaded": when(info.get(s["name"])) or "not loaded"} for s in STORES]
+    for o in out:
+        for v in o["items"]: v.pop("store")
+    und = pq and {"product": names.get(pq["prod"]) or pq["prod"], "size": pq["size"] or "any size", "colour": pq["colour"] or "any colour"}
+    return jsonify(understood=und, stores=out)
+
+@app.get("/api/mapping")
+@need(admin=True)
+def mapping():
+    t = q("select count(*) n, sum(case when status='ok' then 1 else 0 end) ok from lparse where idx=0", one=True)
+    w = [dict(r) for r in q("select kind, alias, canon, src from words order by kind, alias")]
+    cols = {r["canon"] for r in w if r["kind"] == "colour"} | {x.title() for x in COLOUR_VOCAB}
+    pnames = {r["alias"]: r["canon"] for r in w if r["kind"] == "pname"}
+    unknown = []
+    for r in q("select tok, count(*) n, min(sku) sample from lparse where status='colour' group by tok order by n desc limit 150"):
+        unknown.append({"tok": r["tok"], "n": r["n"], "sample": r["sample"],
+                        "ideas": sorted(c for c in cols if squash(c).startswith(r["tok"][:2]))[:5]})
+    return jsonify(total=t["n"], ok=int(t["ok"] or 0), unknown=unknown,
+                   irregular=[r["sku"] for r in q("select distinct sku from lparse where idx=0 and status='product' order by sku limit 100")],
+                   products=[{"code": r["prod"], "n": r["n"], "sample": r["sample"], "name": pnames.get(r["prod"], "")}
+                             for r in q("select prod, count(*) n, min(sku) sample from lparse where idx=0 and prod<>'' group by prod order by n desc limit 300")],
+                   words=[x for x in w if x["kind"] != "pname"])
+
+@app.post("/api/mapping/word")
+@need(admin=True)
+def map_word():
+    b = request.get_json(); kind, alias, name = b.get("kind"), str(b.get("alias", "")).strip(), str(b.get("name", "")).strip()
+    if kind == "colour":
+        if not alias or not name: return jsonify(error="Type the colour name"), 400
+        key = squash(alias); upsert_word("colour", key, name)
+        reparse(pairs=[(r["store"], r["sku"]) for r in q("select distinct store, sku from lparse where tok=?", (key,))])
+    elif kind == "product":
+        code = re.sub(r"[^A-Z0-9]", "", alias.upper())
+        if not code or not name: return jsonify(error="Type the short code and the product name"), 400
+        upsert_word("product", squash(code), code); upsert_word("product", squash(name), code); upsert_word("pname", code, name); reparse()
+    elif kind == "ignore":
+        if not alias: return jsonify(error="Type the word to ignore"), 400
+        upsert_word("ignore", re.sub(r"[^A-Z0-9]", "", alias.upper()), ""); reparse()
+    else: return jsonify(error="Unknown kind"), 400
+    return jsonify(ok=True)
+
+@app.post("/api/mapping/word/delete")
+@need(admin=True)
+def map_word_delete():
+    b = request.get_json(); q("delete from words where kind=? and alias=?", (b.get("kind"), b.get("alias"))); reparse()
+    return jsonify(ok=True)
+
+@app.post("/api/mapping/sku")
+@need(admin=True)
+def map_sku():
+    b = request.get_json(); sku, prod = str(b.get("sku", "")).strip(), re.sub(r"[^A-Z0-9]", "", str(b.get("prod", "")).upper())
+    size = re.sub(r"\s+", "", str(b.get("size", "")).lower())
+    if size and not re.fullmatch(r"\d{1,3}x\d{1,3}", size):
+        size = {"single": "single", "double": "double", "king": "king", "superking": "super king", "queen": "queen"}.get(size, "")
+        if not size: return jsonify(error="Size looks like 18x18, or Single / Double / King / Super King"), 400
+    if not sku or not prod: return jsonify(error="Product code is needed"), 400
+    q("insert into skumap values(?,?,?,?,?,'manual') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, src='manual'",
+      (sku, prod, size, str(b.get("colour", "")).strip(), None))
+    reparse(pairs=[(r["store"], r["sku"]) for r in q("select store, sku from listing where sku=?", (sku,))])
+    return jsonify(ok=True)
+
+@app.post("/api/mapping/records")   # the file your other system exports: links each SKU to its readable product SKU
+@need(admin=True)
+def map_records():
+    rd = csv.DictReader(io.StringIO(str(request.get_json().get("csv", "")).lstrip("\ufeff")))
+    rows = [{(k or "").strip().lower(): (v or "").strip() for k, v in r.items()} for r in rd]
+    if not rows or "sku code" not in rows[0] or "product sku" not in rows[0]:
+        return jsonify(error="The file needs the columns 'SKU Code' and 'Product SKU'"), 400
+    ctx, learned, data = load_ctx(), 0, []
+    for r in rows:
+        code, readable = r["sku code"], r["product sku"]
+        if not code or not readable: continue
+        rd_ = parse_comp(readable, ctx); colour = title(rd_["cwords"])
+        _, _, _, tok = resolve_colour(parse_comp(code.split("+")[0], ctx)["cwords"], ctx)
+        if tok and colour and tok not in ctx.aliases:
+            upsert_word("colour", tok, colour, "records"); ctx.aliases[tok] = colour; learned += 1
+        data.append((code, ctx.prod_alias.get(squash(rd_["prod"]), rd_["prod"]), rd_["size"], colour, num(r.get("pack quantity"))))
+    q("insert into skumap values(?,?,?,?,?,'records') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, qty=excluded.qty, src='records'", data, many=True)
+    reparse()
+    return jsonify(rows=len(data), learned=learned)
 
 @app.post("/api/update")
 @need()
@@ -332,7 +487,9 @@ def stats():
         n, t = s["name"], tot.get(s["name"])
         out.append({"store": n, "loaded": bool(t), "loaded_at": when(info.get(n)), "total": int(t["total"]) if t else 0,
                     "out_now": int(t["out_now"] or 0) if t else 0, "out_today": day.get((n, "out"), 0), "in_today": day.get((n, "in"), 0)})
-    return jsonify(stores=out, totals={k: sum(r[k] for r in out) for k in ("total", "out_now", "out_today", "in_today")})
+    sm = q("select count(*) n, sum(case when status='ok' then 1 else 0 end) ok from lparse where idx=0", one=True)
+    return jsonify(stores=out, smart={"total": sm["n"], "ok": int(sm["ok"] or 0)},
+                   totals={k: sum(r[k] for r in out) for k in ("total", "out_now", "out_today", "in_today")})
 
 @app.get("/api/activity")
 @need()
