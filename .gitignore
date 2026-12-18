@@ -1,0 +1,5 @@
+stores.json
+secret.key
+stock.db
+__pycache__/
+.env
