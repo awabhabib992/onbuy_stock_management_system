@@ -32,14 +32,29 @@ input,select{font:inherit;padding:10px 12px;border:1px solid var(--line);border-
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all}.err{color:var(--red)}
 .bulk{position:sticky;top:0;z-index:5;box-shadow:0 6px 20px rgba(0,0,0,.08)}
 .theme{background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:7px;cursor:pointer;line-height:0}.tl{position:fixed;top:16px;right:16px}
-a{color:var(--blue)}.login{min-height:100vh;display:grid;place-items:center;padding:20px}.login .card{width:380px;max-width:100%}.login input{width:100%;margin-bottom:12px}
+a{color:var(--blue)}
+@keyframes up{from{opacity:0;transform:translateY(14px)}}@keyframes pop{from{opacity:0;transform:scale(.6)}}@keyframes grow{from{width:0}}@keyframes float{50%{transform:translate(30px,-40px) scale(1.15)}}
+main>div>*{animation:up .55s cubic-bezier(.2,.8,.2,1) both}main>div>*:nth-child(2){animation-delay:.06s}main>div>*:nth-child(3){animation-delay:.12s}main>div>*:nth-child(4){animation-delay:.18s}main>div>*:nth-child(n+5){animation-delay:.24s}
+.card,.kpi,.pc{transition:transform .2s,box-shadow .25s,border-color .2s}.card:hover,.kpi:hover{box-shadow:0 12px 34px rgba(11,99,201,.13)}.kpi:hover{transform:translateY(-3px)}
+.bar i{animation:grow 1.2s cubic-bezier(.2,.8,.2,1)}.btn{transition:transform .15s,filter .15s,box-shadow .2s}.btn:hover{transform:translateY(-1px);filter:brightness(1.08);box-shadow:0 6px 16px rgba(11,99,201,.25)}.btn:active{transform:none}
+nav a{transition:background .15s,transform .15s}nav a:hover{transform:translateX(3px)}.item{transition:background .15s}.item:hover{background:var(--blue2)}tr:hover td{background:var(--blue2)}
+.who::after{content:"© Stock Control. All rights reserved.";display:block;margin-top:10px;font-size:12px;color:var(--mute)}
+.login.split{padding:0;place-items:stretch;grid-template-columns:1.1fr 1fr}.hero{position:relative;overflow:hidden;color:#fff;padding:70px;display:flex;flex-direction:column;justify-content:center;background:linear-gradient(135deg,#4f46e5,#0b63c9 55%,#12b886)}
+.hero h1{background:none;-webkit-text-fill-color:#fff;color:#fff;font-size:42px;line-height:1.15;max-width:520px;position:relative}.hero p{max-width:460px;opacity:.9;position:relative;font-size:17px}.hero li{margin:8px 0;opacity:.95;position:relative}
+.orb{position:absolute;border-radius:50%;filter:blur(50px);opacity:.45;animation:float 10s ease-in-out infinite}.formside{display:grid;place-items:center;padding:30px}.formside .card{animation:up .6s both}
+.pw{position:relative;margin-bottom:12px}.pw input{margin:0;padding-right:46px}.pw button{position:absolute;right:6px;top:6px;border:0;background:none;color:var(--mute);cursor:pointer;padding:6px;line-height:0;border-radius:8px}.pw button:hover{color:var(--blue);background:var(--blue2)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}.pc{border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;background:var(--card)}.pc:hover{transform:translateY(-4px);border-color:var(--blue);box-shadow:0 12px 28px rgba(11,99,201,.18)}
+.hmt{border-collapse:separate;border-spacing:6px}.hmt th,.hmt td{border:0;background:none!important;padding:0}.hmt th{font-size:12px;white-space:nowrap;padding:0 6px;text-transform:none;letter-spacing:0}
+.hm{min-width:50px;padding:11px 8px;text-align:center;border-radius:10px;font-weight:700;font-size:13px;color:#fff;background:var(--c);cursor:pointer;animation:pop .45s both;transition:transform .15s,box-shadow .15s}.hm:hover{transform:scale(1.14);box-shadow:0 8px 20px rgba(0,0,0,.28);position:relative;z-index:2}
+@media(max-width:900px){.split{grid-template-columns:1fr}.hero{display:none}}.login{min-height:100vh;display:grid;place-items:center;padding:20px}.login .card{width:380px;max-width:100%}.login input{width:100%;margin-bottom:12px}
 @media(max-width:820px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:20px 14px}}
 </style><div id=app></div>
 <script>
 const $=s=>document.querySelector(s);
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='class')e.className=v;else if(x.startsWith('on'))e[x]=v;else if(v!==false&&v!=null)e.setAttribute(x,v===true?'':v)}e.append(...k.flat().filter(x=>x!=null&&x!==false));return e};
 const ic=p=>{const s=h('span');s.innerHTML='<svg class=i viewBox="0 0 24 24">'+p+'</svg>';return s.firstChild};
-const ICONS={dash:'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',stock:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',act:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',rep:'<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/>',users:'<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 8M22 21c0-3-2-5-4-5.5"/>'};
+const EYE='<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',EYEOFF='<path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 3.9M6.6 6.7C3.7 8.6 2 12 2 12s4 7 10 7a9.7 9.7 0 004.3-1"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/>';
+const ICONS={prod:'<path d="M4 6h16M4 12h16M4 18h10"/>',dash:'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',stock:'<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',act:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',rep:'<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/>',users:'<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 8M22 21c0-3-2-5-4-5.5"/>'};
 let theme;
 const setTheme=t=>{theme=t;document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch{}};
 setTheme((()=>{try{return localStorage.getItem('theme')}catch{}})()||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'));
@@ -61,8 +76,11 @@ function loginView(setup){
   clearInterval(timer);
   const box=h('div',{class:'card'}),msg=h('p',{class:'err'});
   const brand=h('div',{class:'brand'},h('div',{class:'logo'},ic(ICONS.stock)),h('div',{},h('b',{},'Stock Control'),h('span',{},'OnBuy multi-store')));
-  const render=(...k)=>{clearInterval(timer);msg.textContent='';box.replaceChildren(brand,...k)};
-  const inp=(ph,type='text',ac)=>h('input',{placeholder:ph,type,autocomplete:ac});
+  const render=(...k)=>{clearInterval(timer);msg.textContent='';box.replaceChildren(brand,...k.filter(Boolean))};
+  const inp=(ph,type='text',ac)=>{if(type!=='password')return h('input',{placeholder:ph,type,autocomplete:ac});
+    const i=h('input',{placeholder:ph,type,autocomplete:ac}),b=h('button',{type:'button',title:'Show or hide password','aria-label':'Show or hide password'},ic(EYE)),w=h('div',{class:'pw'},i,b);
+    b.onclick=()=>{const s=i.type==='password';i.type=s?'text':'password';b.replaceChildren(ic(s?EYEOFF:EYE))};
+    Object.defineProperty(w,'value',{get:()=>i.value});w.focus=()=>i.focus();return w};
   const btn=(t,f,cls='btn')=>{const x=h('button',{class:cls,style:'width:100%;margin-bottom:10px'},t);x.onclick=async()=>{x.disabled=true;try{await f()}catch(e){msg.textContent=e.message}x.disabled=false};return x};
   const link=(t,f)=>h('a',{href:'#',onclick:e=>{e.preventDefault();f()}},t);
   function signin(note){
@@ -87,9 +105,11 @@ function loginView(setup){
   function newpw(email,token){
     const a=inp('New password (8+ characters)','password','new-password'),b=inp('Repeat the new password','password','new-password');
     render(h('h2',{},'Choose a new password'),a,b,msg,btn('Save password',async()=>{if(a.value!==b.value)throw Error('The passwords do not match');await api('/api/reset',{email,token,password:a.value});signin('Password changed. Please sign in.')}))}
-  $('#app').replaceChildren(h('div',{class:'login'},box),themeBtn('tl'));setup?first():signin()}
+  $('#app').replaceChildren(h('div',{class:'login split'},h('div',{class:'hero'},h('div',{class:'orb',style:'width:340px;height:340px;background:#a5b4fc;top:-80px;right:-60px'}),h('div',{class:'orb',style:'width:300px;height:300px;background:#5eead4;bottom:-90px;left:-40px;animation-delay:-4s'}),
+    h('h1',{},'All your OnBuy stores. One calm place.'),h('p',{},'Search any product, change stock in every store at once, and see what is running low before it sells out.'),
+    h('ul',{style:'list-style:none;padding:0;margin-top:22px'},h('li',{},'✓  One click stock in and stock out'),h('li',{},'✓  Live stock health by product'),h('li',{},'✓  Every change recorded with who and when'))),h('div',{class:'formside'},box)),themeBtn('tl'));setup?first():signin()}
 const ADMIN=['stores','map','users'];
-const VIEWS={dash:['Dashboard','dash',dash],stock:['Stock update','stock',stockView],act:['Activity','act',actView],rep:['Reports','rep',repView],map:['Mapping','act',mapView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
+const VIEWS={dash:['Dashboard','dash',dash],prod:['Products','prod',prodView],stock:['Stock update','stock',stockView],act:['Activity','act',actView],rep:['Reports','rep',repView],map:['Mapping','act',mapView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
 function shell(){
   const nav=h('nav',{});for(const[k,[t,i]]of Object.entries(VIEWS)){if(ADMIN.includes(k)&&me.role!=='admin')continue;nav.append(h('a',{'data-k':k,onclick:()=>go(k)},ic(ICONS[i]),t))}
   $('#app').replaceChildren(h('div',{class:'shell'},h('aside',{},h('div',{class:'brand'},h('div',{class:'logo'},ic(ICONS.stock)),h('div',{},h('b',{},'Stock Control'),h('span',{},'OnBuy · '+me.stores.length+' stores'))),nav,
@@ -99,7 +119,8 @@ async function go(k){if(!VIEWS[k]||(ADMIN.includes(k)&&me.role!=='admin'))k='das
   const m=$('#main');m.replaceChildren(h('p',{class:'mute'},'Loading…'));
   try{m.replaceChildren(await VIEWS[k][2]())}catch(e){m.replaceChildren(h('p',{class:'err'},e.message))}}
 
-const kpi=(l,v,c)=>h('div',{class:'kpi',style:'--c:'+c},h('small',{},l),h('b',{},fmt(v)));
+const countUp=(e,v)=>{v=Number(v)||0;const t0=performance.now();const f=t=>{const k=Math.min((t-t0)/900,1);e.textContent=fmt(Math.round(v*(1-Math.pow(1-k,3))));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)};
+const kpi=(l,v,c)=>{const b=h('b',{},'0');countUp(b,v);return h('div',{class:'kpi',style:'--c:'+c},h('small',{},l),b)};
 const actTable=rows=>h('div',{class:'scroll'},h('table',{},h('tr',{},...['Time','User','Store','SKU','Old','New','Action','Status'].map((t,i)=>h('th',{class:i>3&&i<6?'n':''},t))),
   ...rows.map(r=>h('tr',{},h('td',{},r.ts),h('td',{},r.user),h('td',{},r.store),h('td',{class:'mono'},r.sku),h('td',{class:'n'},fmt(r.old_stock)),h('td',{class:'n'},fmt(r.new_stock)),
   h('td',{},h('span',{class:'badge '+r.action},r.action==='out'?'Stock out':'Stock in')),h('td',{},h('span',{class:'badge '+(r.status==='ok'?'in':'failed'),title:r.note||''},r.status==='ok'?'Done':'Failed')))),
@@ -140,9 +161,10 @@ function stockView(){
       sum.replaceChildren(h('div',{class:'card'},h('h2',{},'Result'),...d.map(r=>h('p',{class:r.error||r.failed?'err':''},r.store+': '+(r.error?'failed, '+r.error:`${r.sent} updated`+(r.failed?`, ${r.failed} failed (${r.note})`:'')))))); busy(false);await run(false)}
     catch(e){alert('Update failed: '+e.message+'. Search again to check stock.');busy(false)}}
   sku.onkeydown=e=>{if(e.key==='Enter')run(false)};
+  if(window.pendingQ){sku.value=window.pendingQ;window.pendingQ='';setTimeout(()=>run(false),50)}
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Stock update'),h('div',{class:'mute'},'Search once, tick the variations, then fill or empty them in every store'))),
-    h('div',{class:'card bulk'},h('div',{class:'row'},sku,h('button',{class:'btn',onclick:()=>run(false)},'Search all stores')),
-      h('div',{class:'row',style:'margin-top:12px'},h('span',{},'Quantity'),qty,h('button',{class:'btn green',onclick:()=>set(Number(qty.value))},'Fill stock'),h('button',{class:'btn red',onclick:()=>set(0)},'Out of stock'))),sum,res)}
+    h('div',{class:'card bulk'},h('div',{class:'row'},sku,h('button',{class:'btn',onclick:()=>run(false)},'Search all stores'),h('button',{class:'btn ghost',onclick:()=>res.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=true)},'Select all'),h('button',{class:'btn ghost',onclick:()=>res.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=false)},'Deselect all')),
+      h('div',{class:'row',style:'margin-top:12px'},h('span',{},'Quantity'),qty,h('button',{class:'btn green',onclick:()=>set(Number(qty.value))},'Stock in (set level)'),h('button',{class:'btn red',onclick:()=>set(0)},'Stock out (set 0)'))),sum,res)}
 
 async function actView(){
   const st=h('select',{},h('option',{value:''},'All stores'),...me.stores.map(s=>h('option',{},s))),dy=h('select',{},...[[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days'],[0,'All time']].map(([v,t])=>h('option',{value:v},t))),out=h('div');
@@ -168,6 +190,48 @@ async function usersView(){
       h('td',{},h('span',{class:'badge '+(x.active?'in':'out')},x.active?'Active':'Disabled')),h('td',{class:'mute'},x.created),
       h('td',{},h('div',{class:'row'},h('button',{class:'btn ghost',onclick:()=>{const e=prompt('Email for '+x.username,x.email||'');if(e)act(x.username,{email:e})}},'Edit email'),h('button',{class:'btn ghost',onclick:()=>{const pw=prompt('New password for '+x.username+' (8+ characters)');if(pw)act(x.username,{password:pw})}},'Reset password'),
         x.username===me.user?null:h('button',{class:'btn ghost',onclick:()=>act(x.username,{active:!x.active})},x.active?'Disable':'Enable'))))))))}
+async function prodView(){
+  const rows=await api('/api/catalog'),panel=h('div'),tree={};rows.forEach(r=>((tree[r.main]??={})[r.sub]??=[]).push(r));
+  const pct=r=>r.n?Math.round((r.n-r.out)/r.n*100):null,col=p=>p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)';
+  async function open(r){panel.replaceChildren(h('p',{class:'mute'},'Loading…'));
+    const g=await api('/api/grid?code='+encodeURIComponent(r.code)),num=(a,b)=>a.localeCompare(b,undefined,{numeric:true}),sizes=[...new Set(g.map(x=>x.size))].sort(num),cols=[...new Set(g.map(x=>x.colour))].sort(),m={};g.forEach(x=>m[x.size+'|'+x.colour]=x);let i=0;
+    const cell=(s,c,k)=>{const x=m[s+'|'+c];if(!x)return h('td',{});const p=Math.round((x.n-x.out)/x.n*100);
+      return h('td',{},h('div',{class:'hm',style:`--c:${p>=70?'#12805c':p>=40?'#b7791f':'#c43d2e'};animation-delay:${k*18}ms`,title:`${r.name||r.code} · ${s} · ${c}\n${x.out} of ${x.n} out of stock. Click to open.`,onclick:()=>{window.pendingQ=[r.code,s,c].join(' ');go('stock')}},x.out?x.out+'/'+x.n:'✓'))};
+    panel.replaceChildren(h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},(r.name||r.code)+' · size and colour'),h('button',{class:'btn',onclick:()=>{window.pendingQ=r.code;go('stock')}},'Open all in Stock update')),
+      h('p',{class:'mute'},'Green: in stock. Red: mostly out. The number is how many variations are out. Click a square to open exactly that size and colour.'),
+      g.length?h('div',{class:'scroll'},h('table',{class:'hmt'},h('tr',{},h('th',{},''),...cols.map(c=>h('th',{},c))),...sizes.map(s=>h('tr',{},h('th',{},s),...cols.map(c=>cell(s,c,i++)))))):h('p',{class:'mute'},'No listings found for this product yet.')));
+    panel.scrollIntoView({behavior:'smooth',block:'start'})}
+  const edit=async r=>{const name=prompt('Product name',r.name||'');if(!name)return;const main=prompt('Main category (e.g. Rugs)',r.main==='Uncategorised'?'':r.main);const sub=prompt('Sub category (e.g. Shaggy Rugs)',r.sub==='Other'?'':r.sub);
+    try{await api('/api/catalog',{code:r.code,name,main,sub});go('prod')}catch(e){alert(e.message)}};
+  const card=r=>{const p=pct(r);return h('div',{class:'pc',onclick:()=>open(r)},h('div',{class:'row'},h('b',{class:'grow'},r.name||'Unnamed product'),h('span',{class:'badge mono'},r.code)),
+    h('div',{class:'bar',style:'margin:12px 0 6px'},h('i',{style:`width:${p||0}%;background:${p==null?'var(--line)':col(p)}`})),
+    h('div',{class:'row'},h('span',{style:'font-weight:700;color:'+(p==null?'var(--mute)':col(p))},p==null?'No listings':p+'% in stock'),h('span',{class:'mute grow',style:'text-align:right'},r.n?r.out+' of '+r.n+' out':''),
+      me.role==='admin'?h('button',{class:'btn ghost',style:'padding:4px 10px',onclick:e=>{e.stopPropagation();edit(r)}},'Edit'):null))};
+  const add=h('button',{class:'btn ghost',onclick:()=>{const code=prompt('Short SKU code (e.g. MD)');if(code)edit({code,name:'',main:'',sub:''})}},'Add product');
+  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Products'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),me.role==='admin'?add:null),panel,
+    ...Object.entries(tree).map(([main,subs])=>h('div',{class:'card'},h('h2',{},main),...Object.entries(subs).map(([sub,items])=>h('div',{style:'margin-bottom:18px'},h('div',{class:'mute',style:'margin-bottom:10px;font-weight:600'},sub),h('div',{class:'pgrid'},items.map(card)))))))}
+
+async function prodView(){
+  const rows=await api('/api/catalog'),panel=h('div'),tree={};rows.forEach(r=>((tree[r.main]??={})[r.sub]??=[]).push(r));
+  const pct=r=>r.n?Math.round((r.n-r.out)/r.n*100):null,col=p=>p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)';
+  async function open(r){panel.replaceChildren(h('p',{class:'mute'},'Loading…'));
+    const g=await api('/api/grid?code='+encodeURIComponent(r.code)),num=(a,b)=>a.localeCompare(b,undefined,{numeric:true}),sizes=[...new Set(g.map(x=>x.size))].sort(num),cols=[...new Set(g.map(x=>x.colour))].sort(),m={};g.forEach(x=>m[x.size+'|'+x.colour]=x);let i=0;
+    const cell=(s,c,k)=>{const x=m[s+'|'+c];if(!x)return h('td',{});const p=Math.round((x.n-x.out)/x.n*100);
+      return h('td',{},h('div',{class:'hm',style:`--c:${p>=70?'#12805c':p>=40?'#b7791f':'#c43d2e'};animation-delay:${k*18}ms`,title:`${r.name||r.code} · ${s} · ${c}\n${x.out} of ${x.n} out of stock. Click to open.`,onclick:()=>{window.pendingQ=[r.code,s,c].join(' ');go('stock')}},x.out?x.out+'/'+x.n:'✓'))};
+    panel.replaceChildren(h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},(r.name||r.code)+' · size and colour'),h('button',{class:'btn',onclick:()=>{window.pendingQ=r.code;go('stock')}},'Open all in Stock update')),
+      h('p',{class:'mute'},'Green: in stock. Red: mostly out. The number is how many variations are out. Click a square to open exactly that size and colour.'),
+      g.length?h('div',{class:'scroll'},h('table',{class:'hmt'},h('tr',{},h('th',{},''),...cols.map(c=>h('th',{},c))),...sizes.map(s=>h('tr',{},h('th',{},s),...cols.map(c=>cell(s,c,i++)))))):h('p',{class:'mute'},'No listings found for this product yet.')));
+    panel.scrollIntoView({behavior:'smooth',block:'start'})}
+  const edit=async r=>{const name=prompt('Product name',r.name||'');if(!name)return;const main=prompt('Main category (e.g. Rugs)',r.main==='Uncategorised'?'':r.main);const sub=prompt('Sub category (e.g. Shaggy Rugs)',r.sub==='Other'?'':r.sub);
+    try{await api('/api/catalog',{code:r.code,name,main,sub});go('prod')}catch(e){alert(e.message)}};
+  const card=r=>{const p=pct(r);return h('div',{class:'pc',onclick:()=>open(r)},h('div',{class:'row'},h('b',{class:'grow'},r.name||'Unnamed product'),h('span',{class:'badge mono'},r.code)),
+    h('div',{class:'bar',style:'margin:12px 0 6px'},h('i',{style:`width:${p||0}%;background:${p==null?'var(--line)':col(p)}`})),
+    h('div',{class:'row'},h('span',{style:'font-weight:700;color:'+(p==null?'var(--mute)':col(p))},p==null?'No listings':p+'% in stock'),h('span',{class:'mute grow',style:'text-align:right'},r.n?r.out+' of '+r.n+' out':''),
+      me.role==='admin'?h('button',{class:'btn ghost',style:'padding:4px 10px',onclick:e=>{e.stopPropagation();edit(r)}},'Edit'):null))};
+  const add=h('button',{class:'btn ghost',onclick:()=>{const code=prompt('Short SKU code (e.g. MD)');if(code)edit({code,name:'',main:'',sub:''})}},'Add product');
+  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Products'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),me.role==='admin'?add:null),panel,
+    ...Object.entries(tree).map(([main,subs])=>h('div',{class:'card'},h('h2',{},main),...Object.entries(subs).map(([sub,items])=>h('div',{style:'margin-bottom:18px'},h('div',{class:'mute',style:'margin-bottom:10px;font-weight:600'},sub),h('div',{class:'pgrid'},items.map(card)))))))}
+
 async function storesView(){
   const s=await api('/api/stats');
   const row=r=>{const st=h('span',{class:'mute'},r.loaded?fmt(r.total)+' SKUs · updated '+r.loaded_at:'No product list yet'),
@@ -213,7 +277,7 @@ async function mapView(){
   const dict=h('div',{class:'card scroll'},h('h2',{},'What it has learned ('+d.words.length+')'),h('div',{class:'row',style:'margin-bottom:12px'},ig,ib),
     d.words.length?h('table',{},h('tr',{},...['Type','Code','Means','Learned from',''].map(t=>h('th',{},t))),wRows):h('p',{class:'mute'},'Nothing yet.'));
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Mapping'),h('div',{class:'mute'},'Teach the system what your SKUs mean'))),
-    h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},'Understood automatically'),h('div',{class:'mute'},fmt(d.ok)+' of '+fmt(d.total)+' SKUs have a product, size and colour')),h('div',{style:'width:260px'},h('div',{class:'bar'},h('i',{style:'width:'+pct+'%'}))),h('b',{style:'color:var(--blue);font-size:22px'},pct+'%'))),
+    h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},'Understood automatically'),h('div',{class:'mute'},fmt(d.ok)+' of '+fmt(d.total)+' SKUs have a product, size and colour')),h('div',{style:'width:260px'},h('div',{class:'bar'},h('i',{style:'width:'+pct+'%'}))),h('b',{style:'color:var(--blue);font-size:22px'},pct+'%'),(()=>{const r=h('button',{class:'btn ghost',title:'Read every SKU again with the latest rules'},'Re-check all SKUs');r.onclick=()=>run(r,()=>api('/api/mapping/reparse',{}));return r})())),
     teach,colours,odd,prods,dict)}
 boot();
 </script></html>

@@ -5,7 +5,7 @@ from functools import wraps
 import requests
 from flask import Flask, Response, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
-from smart import COLOUR_VOCAB, Ctx, keys_for, known_products, parse_comp, parse_query, parse_sku, resolve_colour, size_of, squash, title
+from smart import PARSER_VERSION, COLOUR_VOCAB, Ctx, keys_for, known_products, parse_comp, parse_query, parse_sku, resolve_colour, size_of, squash, title
 from ui_page import PAGE
 
 API, SITE = "https://api.onbuy.com/v2", 2000   # 2000 = OnBuy UK
@@ -28,7 +28,7 @@ if not SECRET:
     if not os.path.exists(P("secret.key")): open(P("secret.key"), "w").write(secrets.token_hex(32))
     SECRET = open(P("secret.key")).read()
 app.secret_key = SECRET
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+app.config.update(MAX_CONTENT_LENGTH=4 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                   SESSION_COOKIE_SECURE=bool(DB_URL), PERMANENT_SESSION_LIFETIME=12 * 3600)
 
 # ---------- database (Postgres on Vercel, SQLite on your own computer) ----------
@@ -58,11 +58,25 @@ for ddl in [
     "create table if not exists skumap(sku text primary key, prod text, size text, colour text, qty integer, src text)",
     "create table if not exists lparse(store text, sku text, idx integer, prod text, size text, c1 text, c2 text, qty integer, status text, tok text, primary key(store, sku, idx))",
     "create index if not exists lp_a on lparse(prod, size)",
+    "create table if not exists meta(k text primary key, v text)",
+    "create table if not exists catalog(code text primary key, name text, main text, sub text)",
     "create table if not exists tokens(store text primary key, token text, exp bigint)",
     "create table if not exists throttle(k text, ts bigint)",
     "create index if not exists t_k on throttle(k)",
     "create table if not exists otp(email text primary key, code_hash text, exp bigint, tries integer, tok_hash text, tok_exp bigint)",
 ]: q(ddl)
+
+SEED = [("SGIR", "Shaggy Rug", "Rugs", "Shaggy Rugs"), ("PRTR", "Printed Rug", "Rugs", "Printed Rugs")] + [
+    (c, n, "Cushions", s) for c, n, s in [
+        ("SVCC", "Stripe Velvet Cushion Cover", "Cushion Covers"), ("PVCC", "Plain Velvet Cushion Cover", "Cushion Covers"),
+        ("EVCC", "Embossed Velvet Cushion Cover", "Cushion Covers"), ("PEVCC", "Pebble Embossed Velvet Cushion Cover", "Cushion Covers"),
+        ("DEVCC", "Diamond Embossed Velvet Cushion Cover", "Cushion Covers"), ("CEVCC", "Check Embossed Velvet Cushion Cover", "Cushion Covers"),
+        ("SVFC", "Stripe Velvet Filled Cushion", "Filled Cushions"), ("PVFC", "Plain Velvet Filled Cushion", "Filled Cushions"),
+        ("EVFC", "Embossed Velvet Filled Cushion", "Filled Cushions"), ("WIO", "Cushion Pad", "Cushion Pads")]]
+if not q("select 1 from catalog limit 1", one=True):   # your starter catalogue; edit it on the Products page
+    for code, name, main, sub in SEED:
+        q("insert into catalog values(?,?,?,?) on conflict(code) do nothing", (code, name, main, sub))
+        q("insert into words values('product',?,?,'seed') on conflict(kind, alias) do nothing", (squash(name), code))
 
 def blocked(key, limit, window):
     return q("select count(*) n from throttle where k=? and ts>?", (key, NOW() - window), one=True)["n"] >= limit
@@ -329,6 +343,13 @@ def reparse(store=None, pairs=None):
     else: q("delete from lparse")
     q("insert into lparse values(?,?,?,?,?,?,?,?,?,?)", rows, many=True)
 
+def ensure_parsed():
+    """Lists loaded before smart matching existed, or before the reading rules improved, are read again once."""
+    have = q("select v from meta where k='parser'", one=True)
+    if q("select 1 from listing limit 1", one=True) and (not have or have["v"] != PARSER_VERSION or not q("select 1 from lparse limit 1", one=True)):
+        reparse()
+    q("insert into meta values('parser',?) on conflict(k) do update set v=excluded.v", (PARSER_VERSION,))
+
 def upsert_word(kind, alias, canon, src="manual"):
     q("insert into words values(?,?,?,?) on conflict(kind, alias) do update set canon=excluded.canon, src=excluded.src", (kind, alias, canon, src))
 
@@ -336,7 +357,7 @@ def upsert_word(kind, alias, canon, src="manual"):
 @need()
 def search():
     raw = request.get_json()["sku"]; term = words(raw)
-    if not q("select 1 from lparse limit 1", one=True) and q("select 1 from listing limit 1", one=True): reparse()
+    ensure_parsed()
     ctx = load_ctx(False)
     pq = parse_query(raw, ctx, known_products(ctx, [r["prod"] for r in q("select distinct prod from lparse where prod<>''")]))
     found = {}
@@ -369,6 +390,7 @@ def search():
 @app.get("/api/mapping")
 @need(admin=True)
 def mapping():
+    ensure_parsed()
     t = q("select count(*) n, sum(case when status='ok' then 1 else 0 end) ok from lparse where idx=0", one=True)
     w = [dict(r) for r in q("select kind, alias, canon, src from words order by kind, alias")]
     cols = {r["canon"] for r in w if r["kind"] == "colour"} | {x.title() for x in COLOUR_VOCAB}
@@ -382,6 +404,39 @@ def mapping():
                    products=[{"code": r["prod"], "n": r["n"], "sample": r["sample"], "name": pnames.get(r["prod"], "")}
                              for r in q("select prod, count(*) n, min(sku) sample from lparse where idx=0 and prod<>'' group by prod order by n desc limit 300")],
                    words=[x for x in w if x["kind"] != "pname"])
+
+@app.get("/api/catalog")
+@need()
+def catalog():
+    ensure_parsed()
+    st = {r["code"]: r for r in q("""select p.prod code, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p
+          join listing l on l.store=p.store and l.sku=p.sku where p.idx=0 and p.prod<>'' group by p.prod""")}
+    cat = {r["code"]: dict(r) for r in q("select * from catalog")}
+    rows = [{"code": c, "name": cat.get(c, {}).get("name") or "", "main": cat.get(c, {}).get("main") or "Uncategorised",
+             "sub": cat.get(c, {}).get("sub") or "Other", "n": int(st[c]["n"]) if c in st else 0, "out": int(st[c]["outn"] or 0) if c in st else 0}
+            for c in set(st) | set(cat)]
+    return jsonify(sorted(rows, key=lambda r: (r["main"], r["sub"], r["code"])))
+
+@app.post("/api/catalog")
+@need(admin=True)
+def catalog_save():
+    b = request.get_json(); code, name = re.sub(r"[^A-Z0-9]", "", str(b.get("code", "")).upper()), str(b.get("name", "")).strip()[:100]
+    if not code or not name: return jsonify(error="A short code and a product name are needed"), 400
+    q("insert into catalog values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub",
+      (code, name, str(b.get("main") or "Uncategorised").strip()[:60], str(b.get("sub") or "Other").strip()[:60]))
+    q("insert into words values('product',?,?,'catalog') on conflict(kind, alias) do update set canon=excluded.canon", (squash(name), code))
+    return jsonify(ok=True)
+
+@app.get("/api/grid")
+@need()
+def grid():
+    rows = q("""select p.size, p.c1 colour, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p join listing l
+             on l.store=p.store and l.sku=p.sku where p.idx=0 and p.prod=? group by p.size, p.c1""", (request.args.get("code", ""),))
+    return jsonify([{"size": r["size"] or "-", "colour": (r["colour"] or "-").title(), "n": int(r["n"]), "out": int(r["outn"] or 0)} for r in rows])
+
+@app.post("/api/mapping/reparse")
+@need(admin=True)
+def map_reparse(): reparse(); return jsonify(ok=True)
 
 @app.post("/api/mapping/word")
 @need(admin=True)
@@ -477,6 +532,7 @@ def since(days): return "" if days <= 0 else time.strftime("%Y-%m-%d", time.loca
 @app.get("/api/stats")
 @need()
 def stats():
+    ensure_parsed()
     tot = {r["store"]: r for r in q("select store, count(*) total, sum(case when stock=0 then 1 else 0 end) out_now from listing group by store")}
     info = {r["store"]: r["loaded"] for r in q("select * from storeinfo")}
     day = {}
@@ -522,7 +578,13 @@ def home(): return Response(PAGE, mimetype="text/html")
 
 @app.after_request
 def headers(r):
-    r.headers["X-Frame-Options"] = "DENY"; r.headers["Cache-Control"] = "no-store"; return r
+    r.headers.update({"X-Frame-Options": "DENY", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; "
+                                   "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    if DB_URL: r.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return r
 
 if __name__ == "__main__":
     app.run(host=os.environ.get("HOST", "127.0.0.1"), port=5000)

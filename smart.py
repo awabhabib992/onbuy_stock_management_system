@@ -1,6 +1,7 @@
 """Understands SKUs: product code, size, colour, pack quantity, and combined (a+b) SKUs."""
 import re
 
+PARSER_VERSION = "4"   # change this number whenever the reading rules change
 BASE_NOISE = {"SF", "ON", "MBL", "FBA"}
 COLOUR_VOCAB = set("""black white offwhite beige brown burgundy charcoal silver teal pink rose ochre yellow grey gray gold blue navy
 cream red green orange purple lilac lavender ivory sage mustard natural magenta emerald crimson copper bronze taupe tan plum rust lime aqua cyan
