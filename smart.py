@@ -1,7 +1,8 @@
 """Understands SKUs: product code, size, colour, pack quantity, and combined (a+b) SKUs."""
 import re
 
-PARSER_VERSION = "4"   # change this number whenever the reading rules change
+PARSER_VERSION = "5"   # change this number whenever the reading rules change
+FILLER = {"SET", "PACK", "OF", "PAIR"}   # pack words, never part of a colour
 BASE_NOISE = {"SF", "ON", "MBL", "FBA"}
 COLOUR_VOCAB = set("""black white offwhite beige brown burgundy charcoal silver teal pink rose ochre yellow grey gray gold blue navy
 cream red green orange purple lilac lavender ivory sage mustard natural magenta emerald crimson copper bronze taupe tan plum rust lime aqua cyan
@@ -21,6 +22,7 @@ class Ctx:
         self.noise = {n.upper() for n in noise}
         self.store_words = [w.upper() for w in store_words]
         self.prod_alias = prod_alias or {}                # squash(alias) -> PRODUCT CODE
+        self.codes = set(self.prod_alias.values())
         self.skumap = skumap or {}                        # exact SKU -> {prod,size,colour,qty}
         self.vocab = COLOUR_VOCAB | {squash(c) for c in colour_names} | set(self.aliases)
 
@@ -59,26 +61,36 @@ def parse_comp(text, ctx):
     for i, t in enumerate(ts):
         s, g = size_of(t)
         if s: size, glued, si = s, g, i; break
-    last = si
+    last, named = si, False
     if si is None:
         nz = named_size(ts)
-        if nz: size, si, last = nz
+        if nz: size, si, last = nz; named = True
     for t in ts:
         if qty_of(t): qty = qty_of(t)
     usable = lambda t: not (ctx.noisy(t) or qty_of(t) or t.isdigit() or digit_id(t))
     prod = ""
     if si is not None:
         before = [t for t in ts[:si] if usable(t)]
-        prod = before[-1] if before else ""
+        for n in (2, 1):   # codes made of two parts, e.g. DP_SET
+            k = squash("".join(before[-n:])) if len(before) >= n else ""
+            if k in ctx.prod_alias: prod = ctx.prod_alias[k]; break
+        if not prod and before:
+            prod = before[-1]
+            k = squash(prod + ts[si])
+            if named and k in ctx.prod_alias: prod, size = ctx.prod_alias[k], ""   # DP_SINGLE is a product, not a bed size
         after = ts[last + 1:]
     else:
-        rest = [t for t in ts if usable(t)]
-        prod, after = (rest[0] if rest else ""), ts[ts.index(rest[0]) + 1:] if rest else []
+        raw = [(i, t) for i, t in enumerate(ts) if not (ctx.noisy(t) or qty_of(t) or t.isdigit() or digit_id(t))]
+        prod, after = "", []
+        if raw:
+            two = squash(raw[0][1] + raw[1][1]) if len(raw) > 1 else ""
+            if two in ctx.prod_alias: prod, after = ctx.prod_alias[two], ts[raw[1][0] + 1:]
+            else: prod, after = raw[0][1], ts[raw[0][0] + 1:]
     cw = [glued] if glued else []
     for k, t in enumerate(after):
         if digit_id(t): break
         if letter_id(t, ctx) and all(ctx.noisy(x) or digit_id(x) or letter_id(x, ctx) for x in after[k + 1:]): break
-        if usable(t): cw.append(t)
+        if usable(t) and t not in FILLER: cw.append(t)
     return {"prod": prod, "size": size, "qty": qty, "cwords": cw}
 
 def resolve_colour(cw, ctx):
@@ -97,6 +109,9 @@ def parse_sku(sku, ctx):
     out = []
     for i, part in enumerate(str(sku).split("+")):
         d = parse_comp(part, ctx); prod = ctx.prod_alias.get(squash(d["prod"]), d["prod"])
+        if prod and prod not in ctx.codes:   # FTS25IMP is FTS25 plus a store code
+            for c in sorted(ctx.codes, key=len, reverse=True):
+                if prod.startswith(c) and len(prod) > len(c) and ctx.noisy(prod[len(c):]): prod = c; break
         disp, c1, c2, tok = resolve_colour(d["cwords"], ctx)
         size, qty = d["size"], d["qty"]
         if i == 0 and sku in ctx.skumap:                      # a person or the records file said so

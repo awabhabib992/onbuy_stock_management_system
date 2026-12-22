@@ -60,23 +60,92 @@ for ddl in [
     "create index if not exists lp_a on lparse(prod, size)",
     "create table if not exists meta(k text primary key, v text)",
     "create table if not exists catalog(code text primary key, name text, main text, sub text)",
+    "create table if not exists prodopt(code text, kind text, key text, val text, mode text, primary key(code, kind, key))",
     "create table if not exists tokens(store text primary key, token text, exp bigint)",
     "create table if not exists throttle(k text, ts bigint)",
     "create index if not exists t_k on throttle(k)",
     "create table if not exists otp(email text primary key, code_hash text, exp bigint, tries integer, tok_hash text, tok_exp bigint)",
 ]: q(ddl)
 
-SEED = [("SGIR", "Shaggy Rug", "Rugs", "Shaggy Rugs"), ("PRTR", "Printed Rug", "Rugs", "Printed Rugs")] + [
-    (c, n, "Cushions", s) for c, n, s in [
-        ("SVCC", "Stripe Velvet Cushion Cover", "Cushion Covers"), ("PVCC", "Plain Velvet Cushion Cover", "Cushion Covers"),
-        ("EVCC", "Embossed Velvet Cushion Cover", "Cushion Covers"), ("PEVCC", "Pebble Embossed Velvet Cushion Cover", "Cushion Covers"),
-        ("DEVCC", "Diamond Embossed Velvet Cushion Cover", "Cushion Covers"), ("CEVCC", "Check Embossed Velvet Cushion Cover", "Cushion Covers"),
-        ("SVFC", "Stripe Velvet Filled Cushion", "Filled Cushions"), ("PVFC", "Plain Velvet Filled Cushion", "Filled Cushions"),
-        ("EVFC", "Embossed Velvet Filled Cushion", "Filled Cushions"), ("WIO", "Cushion Pad", "Cushion Pads")]]
-if not q("select 1 from catalog limit 1", one=True):   # your starter catalogue; edit it on the Products page
-    for code, name, main, sub in SEED:
-        q("insert into catalog values(?,?,?,?) on conflict(code) do nothing", (code, name, main, sub))
-        q("insert into words values('product',?,?,'seed') on conflict(kind, alias) do nothing", (squash(name), code))
+SEED = """FTS25|25cm Fitted Sheet|Bedding|Fitted Sheets
+FTS30|30cm Fitted Sheet|Bedding|Fitted Sheets
+FTS40|40cm Plain Fitted Sheet|Bedding|Fitted Sheets
+SFTS40|40cm Stripe Fitted Sheet|Bedding|Fitted Sheets
+DBFT40|Dobby Stripe Fitted Sheet|Bedding|Fitted Sheets
+FST140|T140 Cotton Flat Sheet|Bedding|Flat Sheets
+PCIMP|Plain Pillowcase Pair|Pillows|Pillowcases
+STPC|Stripe Pillowcase Pair|Pillows|Pillowcases
+SPC|Satin Pillowcase Pair|Pillows|Pillowcases
+DPSET/DP_SET|Deluxe Pillow Pair|Pillows|Pillows
+DPSINGLE/DP_SINGLE|Deluxe Pillow Single|Pillows|Pillows
+MSFP|Stripe Filled Pillow Pair|Pillows|Pillows
+MSFPSINGLE/MSFP_SINGLE|Stripe Filled Pillow Single|Pillows|Pillows
+QFP|Quilted Filled Pillow|Pillows|Pillows
+MFP|Memory Foam Pillow|Pillows|Pillows
+SGIR|Shaggy Rug|Rugs|Shaggy Rugs
+PRTR|Printed Rug|Rugs|Printed Rugs
+CAMR/CR|Cashmere Rug|Rugs|Cashmere Rugs
+BUBR|Bubble Rug|Rugs|Bubble Rugs
+PSHR|Pashmina Rug|Rugs|Pashmina Rugs
+HLR|High Low Rug|Rugs|High Low Rugs
+PDC|Plain Duvet Cover|Duvet Covers|Duvet Covers
+MSDC|Stripe Duvet Cover|Duvet Covers|Duvet Covers
+DDCS|Dyed Duvet Cover Complete Set|Duvet Covers|Duvet Covers
+SDCS|Stripe Duvet Complete Set|Duvet Covers|Duvet Covers
+PTDC|Pintuck Duvet Cover Set|Duvet Covers|Duvet Covers
+MFPDC/FPDC|Printed Duvet Cover Set|Duvet Covers|Duvet Covers
+QTIMP|Corovin Duvet Tog|Duvets|Duvets
+TBS|Microfiber Duvet Tog|Duvets|Duvets
+SVCC|Stripe Velvet Cushion Cover|Cushions|Cushion Covers
+PVCC|Plain Velvet Cushion Cover|Cushions|Cushion Covers
+EVCC|Embossed Velvet Cushion Cover|Cushions|Cushion Covers
+PEVCC|Pebble Embossed Velvet Cushion Cover|Cushions|Cushion Covers
+DEVCC|Diamond Embossed Velvet Cushion Cover|Cushions|Cushion Covers
+CEVCC|Check Embossed Velvet Cushion Cover|Cushions|Cushion Covers
+SVFC|Stripe Velvet Filled Cushion|Cushions|Filled Cushions
+PVFC|Plain Velvet Filled Cushion|Cushions|Filled Cushions
+EVFC|Embossed Velvet Filled Cushion|Cushions|Filled Cushions
+WIO/WE|Cushion Pad (Filler Inner)|Cushions|Cushion Pads
+CBM|Chenille Bath Mat|Bathroom|Bath Mats
+RMT|Rubber Mat|Bathroom|Bath Mats
+FBMT|Foam Bath Mat|Bathroom|Bath Mats
+SMT|Shower Mat|Bathroom|Bath Mats
+MPSK|Skirt Mattress Protector 30cm|Mattress Protectors|Mattress Protectors
+MPSK40|Skirt Mattress Protector 40cm|Mattress Protectors|Mattress Protectors
+MPWP|Terry Waterproof Mattress Protector|Mattress Protectors|Mattress Protectors
+FBS310|Solid 310 Fleece Blanket|Blankets|Fleece Blankets
+SFB|Sherpa Fleece Blanket|Blankets|Fleece Blankets
+NSPSC|Spandex Sofa Cover|Sofa Covers|Sofa Covers
+NSSC|Waterproof Sofa Cover|Sofa Covers|Sofa Covers
+LCRT|A28 Linen Curtains|Curtains|Linen Curtains
+BLT312|BLT312 Linen Curtains|Curtains|Linen Curtains
+PBRT|Plain Blackout Curtains Ringtop|Curtains|Blackout Curtains
+PBPP|Plain Blackout Curtains Pencil Pleat|Curtains|Blackout Curtains
+VVCRT|Velvet Ringtop Curtains|Curtains|Velvet Curtains
+CRPMB|Plain Metal Rods|Curtain Rods|Curtain Rods
+CRBO|Blackout Rods|Curtain Rods|Curtain Rods
+CRCL|Cylinder Curtain Rods|Curtain Rods|Curtain Rods
+CRSR|Sapphire Curtain Rods|Curtain Rods|Curtain Rods
+CRLD|Lamp Design Curtain Rods|Curtain Rods|Curtain Rods"""
+
+def seed():   # your product list; runs once, edit anything on the Products page afterwards
+    if (q("select v from meta where k='seed'", one=True) or {}).get("v") == "3": return
+    cat, wrd = [], []
+    for line in SEED.strip().splitlines():
+        codes, name, main, sub = [x.strip() for x in line.split("|")]
+        cl = [re.sub(r"[^A-Z0-9]", "", c.upper()) for c in codes.split("/")]
+        cat.append((cl[0], name, main, sub)); wrd += [(squash(a), cl[0]) for a in cl + [name]]
+    q("insert into catalog values(?,?,?,?) on conflict(code) do nothing", cat, many=True)
+    q("insert into words values('product',?,?,'seed') on conflict(kind, alias) do nothing", wrd, many=True)
+    tie = [(pre + t, "Tie Dye " + d, "seed") for pre in ("tiedye", "tyedye") for t, d in
+           (("grey", "Grey"), ("lightgrey", "Light Grey"), ("teal", "Teal"), ("lilac", "Lilac"), ("beige", "Beige"), ("cream", "Cream"))]
+    q("insert into words values('colour',?,?,?) on conflict(kind, alias) do nothing", [(a, c, s) for a, c, s in tie], many=True)
+    opts = [("SGIR", "size", v, v, "add") for v in "50x80 60x110 60x220 80x150 80x300 120x120 140x200 160x230 200x290".split()]
+    opts += [("SGIR", "colour", squash(v), v, "add") for v in ["Beige", "Black", "Cream", "Grey", "Navy", "Ochre", "Pink", "Rust", "Tie Dye Grey",
+                                                              "Tie Dye Light Grey", "Tie Dye Teal", "Tie Dye Lilac", "Tie Dye Beige", "Tie Dye Cream"]]
+    q("insert into prodopt values(?,?,?,?,?) on conflict(code, kind, key) do nothing", opts, many=True)
+    q("insert into meta values('seed','3') on conflict(k) do update set v=excluded.v")
+seed()
 
 def blocked(key, limit, window):
     return q("select count(*) n from throttle where k=? and ts>?", (key, NOW() - window), one=True)["n"] >= limit
@@ -430,9 +499,67 @@ def catalog_save():
 @app.get("/api/grid")
 @need()
 def grid():
-    rows = q("""select p.size, p.c1 colour, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p join listing l
-             on l.store=p.store and l.sku=p.sku where p.idx=0 and p.prod=? group by p.size, p.c1""", (request.args.get("code", ""),))
-    return jsonify([{"size": r["size"] or "-", "colour": (r["colour"] or "-").title(), "n": int(r["n"]), "out": int(r["outn"] or 0)} for r in rows])
+    code = request.args.get("code", "")
+    cells = q("""select p.size, p.c1 colour, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p join listing l
+              on l.store=p.store and l.sku=p.sku where p.idx=0 and p.prod=? group by p.size, p.c1""", (code,))
+    names = {squash(r["canon"]): r["canon"] for r in q("select canon from words where kind='colour'")}
+    opts = q("select kind, key, val, mode from prodopt where code=?", (code,))
+    cnt = {"size": {}, "colour": {}}
+    for r in cells:
+        if r["size"]: cnt["size"][r["size"]] = cnt["size"].get(r["size"], 0) + r["n"]
+        if r["colour"]: cnt["colour"][r["colour"]] = cnt["colour"].get(r["colour"], 0) + r["n"]
+    lab = {"size": {}, "colour": {}}
+    for k, v in cnt["size"].items(): lab["size"][k] = k
+    for k, v in cnt["colour"].items(): lab["colour"][k] = names.get(k) or k.title()
+    # the more common sizes and colours are shown; you can add or remove any of them
+    show = {t: {k for k, v in cnt[t].items() if v >= 2} or set(cnt[t]) for t in cnt}
+    gone = {t: [] for t in cnt}
+    for o in opts:
+        t, k = o["kind"], o["key"]; lab[t][k] = o["val"]
+        if o["mode"] == "add": show[t].add(k)
+        else: show[t].discard(k); gone[t].append(o["val"])
+    num = lambda s: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", s)]
+    return jsonify(sizes=sorted(show["size"], key=num), colours=[{"key": k, "label": lab["colour"].get(k, k)} for k in sorted(show["colour"], key=lambda k: lab["colour"].get(k, k))],
+                   cells=[{"size": r["size"] or "-", "key": r["colour"] or "-", "n": int(r["n"]), "out": int(r["outn"] or 0)} for r in cells],
+                   removed={"sizes": gone["size"], "colours": gone["colour"]})
+
+@app.post("/api/prodopt")
+@need(admin=True)
+def prodopt():
+    b = request.get_json(); code, kind, val, mode = str(b.get("code", "")), b.get("kind"), str(b.get("val", "")).strip()[:40], b.get("mode")
+    if kind not in ("size", "colour") or not val or mode not in ("add", "remove", "reset"): return jsonify(error="Bad request"), 400
+    if kind == "size":
+        val = re.sub(r"\s+", "", val.lower())
+        if not re.fullmatch(r"\d{1,3}x\d{1,3}|single|double|king|super king|queen", val): return jsonify(error="Size looks like 80x150"), 400
+    key = val if kind == "size" else squash(val)
+    if mode == "reset": q("delete from prodopt where code=? and kind=? and key=?", (code, kind, key))
+    else: q("insert into prodopt values(?,?,?,?,?) on conflict(code, kind, key) do update set val=excluded.val, mode=excluded.mode", (code, kind, key, val, mode))
+    return jsonify(ok=True)
+
+@app.post("/api/mapping/bulk")   # save many answers at once, read the SKUs again once
+@need(admin=True)
+def map_bulk():
+    b, n = request.get_json(), 0
+    for c in b.get("colours", []):
+        if str(c.get("alias", "")).strip() and str(c.get("name", "")).strip(): upsert_word("colour", squash(c["alias"]), str(c["name"]).strip()[:60]); n += 1
+    for s in b.get("skus", []):
+        prod = re.sub(r"[^A-Z0-9]", "", str(s.get("prod", "")).upper())
+        if prod and s.get("sku"):
+            q("insert into skumap values(?,?,?,?,?,'manual') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, src='manual'",
+              (s["sku"], prod, re.sub(r"\s+", "", str(s.get("size", "")).lower()), str(s.get("colour", "")).strip(), None)); n += 1
+    reparse()
+    return jsonify(saved=n)
+
+@app.post("/api/catalog/import")
+@need(admin=True)
+def catalog_import():
+    rows = [{(k or "").strip().lower(): (v or "").strip() for k, v in r.items()} for r in csv.DictReader(io.StringIO(str(request.get_json().get("csv", "")).lstrip("\ufeff")))]
+    data = [(re.sub(r"[^A-Z0-9]", "", r.get("code", "").upper()), r.get("name", "")[:100], r.get("main") or "Uncategorised", r.get("sub") or "Other") for r in rows]
+    data = [d for d in data if d[0] and d[1]]
+    if not data: return jsonify(error="The file needs the columns code, name, main, sub"), 400
+    q("insert into catalog values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub", data, many=True)
+    q("insert into words values('product',?,?,'catalog') on conflict(kind, alias) do update set canon=excluded.canon", [(squash(d[1]), d[0]) for d in data], many=True)
+    return jsonify(saved=len(data))
 
 @app.post("/api/mapping/reparse")
 @need(admin=True)
