@@ -56,6 +56,7 @@ nav a{transition:background .15s,transform .15s}nav a:hover{transform:translateX
 .chart{width:100%;height:auto;max-width:900px}.ct{font-size:12px;fill:var(--mute)}.cv{font-size:12px;font-weight:700;fill:var(--ink)}.cbig{font-size:28px;font-weight:700;fill:var(--ink)}.ctrack{fill:var(--line)}.grid{stroke:var(--line)}
 .cbar{transform-box:fill-box;transform-origin:left;animation:sx .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d)}.ccol{transform-box:fill-box;transform-origin:bottom;animation:sy .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d)}.cseg{animation:dash 1s ease-out both;animation-delay:var(--d)}
 .cbar:hover,.ccol:hover,.cseg:hover{filter:brightness(1.18)}.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;background:none;color:var(--ink);padding:8px 14px;cursor:pointer;font:inherit;transition:background .15s}.seg button:hover{background:var(--blue2)}.seg button.on{background:var(--blue);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:20px;padding:5px 13px;cursor:pointer;font:inherit;font-size:13px;transition:.15s}.chip:hover{border-color:var(--blue);transform:translateY(-1px)}.chip.on{background:var(--blue);border-color:var(--blue);color:#fff}.chip span{opacity:.65;margin-left:4px}
 .shell>main{min-width:0}.scroll{max-width:100%}
 @media(max-width:900px){.split{grid-template-columns:1fr}.hero{display:none}}.login{min-height:100vh;display:grid;place-items:center;padding:20px}.login .card{width:380px;max-width:100%}.login input{width:100%;margin-bottom:12px}
 @media(max-width:820px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:20px 14px}}
@@ -164,8 +165,8 @@ function loginView(setup){
   $('#app').replaceChildren(h('div',{class:'login split'},h('div',{class:'hero'},h('div',{class:'orb',style:'width:340px;height:340px;background:#a5b4fc;top:-80px;right:-60px'}),h('div',{class:'orb',style:'width:300px;height:300px;background:#5eead4;bottom:-90px;left:-40px;animation-delay:-4s'}),
     h('h1',{},'All your OnBuy stores. One calm place.'),h('p',{},'Search any product, change stock in every store at once, and see what is running low before it sells out.'),
     h('ul',{style:'list-style:none;padding:0;margin-top:22px'},h('li',{},'✓  One click stock in and stock out'),h('li',{},'✓  Live stock health by product'),h('li',{},'✓  Every change recorded with who and when'))),h('div',{class:'formside'},box)),themeBtn('tl'));setup?first():signin()}
-const ADMIN=['stores','map','users'];
-const VIEWS={dash:['Dashboard','dash',dash],prod:['Products','prod',prodView],stock:['Stock update','stock',stockView],act:['Activity','act',actView],rep:['Reports','rep',repView],map:['Mapping','act',mapView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
+const ADMIN=['stores','users'];
+const VIEWS={dash:['Dashboard','dash',dash],prod:['Products','prod',prodView],stock:['Stock update','stock',stockView],act:['Activity','act',actView],rep:['Reports','rep',repView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
 function shell(){
   const nav=h('nav',{});for(const[k,[t,i]]of Object.entries(VIEWS)){if(ADMIN.includes(k)&&me.role!=='admin')continue;nav.append(h('a',{'data-k':k,onclick:()=>go(k)},ic(ICONS[i]),t))}
   $('#app').replaceChildren(h('div',{class:'shell'},h('aside',{},h('div',{class:'brand'},h('div',{class:'logo'},ic(ICONS.stock)),h('div',{},h('b',{},'Stock Control'),h('span',{},'OnBuy · '+me.stores.length+' stores'))),nav,
@@ -193,7 +194,7 @@ async function dash(){
     h('div',{class:'mute'},new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))),
     h('div',{class:'kpis'},kpi('Total variations',t.total,'#0b63c9'),kpi('Out of stock now',t.out_now,'#c43d2e'),kpi('Stocked out today',t.out_today,'#b7791f'),kpi('Stocked in today',t.in_today,'#12805c')),
     h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},'Stock health'),h('div',{class:'mute'},fmt(t.total-t.out_now)+' of '+fmt(t.total)+' variations in stock')),h('div',{style:'width:260px'},bar(pct)),h('b',{style:'color:var(--blue);font-size:22px'},pct+'%'))),
-    chartCard(s,cat),me.role==='admin'&&s.smart.total?h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},'Smart matching'),h('div',{class:'mute'},fmt(s.smart.ok)+' of '+fmt(s.smart.total)+' SKUs understood · '+fmt(s.smart.total-s.smart.ok)+' need your help')),h('button',{class:'btn ghost',onclick:()=>go('map')},'Open Mapping'))):null,h('div',{class:'card'},h('h2',{},'Stores'),h('div',{class:'scroll'},h('table',{},h('tr',{},h('th',{},'Store'),...['Variations','Out now','Out today','In today'].map(x=>h('th',{class:'n'},x)),h('th',{},'In stock')),rows))),
+    chartCard(s,cat),h('div',{class:'card'},h('h2',{},'Stores'),h('div',{class:'scroll'},h('table',{},h('tr',{},h('th',{},'Store'),...['Variations','Out now','Out today','In today'].map(x=>h('th',{class:'n'},x)),h('th',{},'In stock')),rows))),
     h('div',{class:'card'},h('h2',{},'Today’s activity'),actTable(a)),
     h('p',{class:'mute'},'Counts use each store’s saved product list. Sales on OnBuy change stock after the list was saved, so refresh a store on the Stores page now and then.'))}
 
@@ -201,19 +202,35 @@ function stockView(){
   const sku=h('input',{class:'grow',placeholder:'Type a product like PVCC_18x18_Teal, or any part of a SKU'}),qty=h('input',{type:'number',min:'1',value:'10',style:'width:90px'}),
     res=h('div'),box=h('div'),sum=h('div');
   sku.value=store('q')||'';qty.value=store('qty')||qty.value;qty.oninput=()=>store('qty',qty.value);sku.oninput=()=>store('q',sku.value);
+  const vis=c=>{const l=c.closest('.item');return !l||!l.hidden};
   const saveSel=()=>{const s={};res.querySelectorAll('input[type=checkbox]').forEach(c=>s[c.dataset.store+'|'+c.dataset.sku]=c.checked);store('sel',s)};
   const restoreSel=()=>{const s=store('sel')||{};res.querySelectorAll('input[type=checkbox]').forEach(c=>{const k=c.dataset.store+'|'+c.dataset.sku;if(k in s)c.checked=s[k];c.onchange=saveSel})};
-  async function run(fresh){store('q',sku.value);if(store('qterm')!==sku.value){store('sel',{});store('qterm',sku.value)}busy(true);res.replaceChildren(h('p',{class:'mute'},fresh?'Downloading products from OnBuy… this can take a while.':'Searching…'));
-    try{const d=await api('/api/search',{sku:sku.value,fresh});res.replaceChildren(...(d.understood?[h('div',{class:'card',style:'padding:12px 20px'},h('b',{},'Understood as: '),'Product '+d.understood.product+' · '+d.understood.size+' · '+d.understood.colour)]:[]),...d.stores.map(card));restoreSel()}catch(e){res.replaceChildren(h('p',{class:'err'},e.message))}busy(false)}
+  function addFilter(d){
+    const all=d.stores.flatMap(s=>s.items);if(all.length<2)return;
+    const sv=store('flt')||{},F={q:sv.q||'',sizes:new Set(sv.sizes||[]),cols:new Set(sv.cols||[])};
+    const count=k=>{const m={};all.forEach(i=>{if(i[k])m[i[k]]=(m[i[k]]||0)+1});return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}))};
+    const sizes=count('size'),cols=count('colour'),note=h('span',{class:'mute'}),q=h('input',{placeholder:'Type to narrow down, e.g. teal or 18x18 (like Ctrl+F)',class:'grow',value:F.q}),sizeBox=h('div',{class:'chips'}),colBox=h('div',{class:'chips'});
+    const apply=()=>{const w=F.q.toLowerCase().split(/\s+/).filter(Boolean);let shown=0;
+      res.querySelectorAll('label.item').forEach(l=>{const ok=w.every(x=>l.dataset.text.includes(x))&&(!F.sizes.size||F.sizes.has(l.dataset.size))&&(!F.cols.size||F.cols.has(l.dataset.colour));l.hidden=!ok;if(ok)shown++});
+      res.querySelectorAll('.store-card').forEach(c=>{const n=c.querySelectorAll('label.item:not([hidden])').length,t=c.querySelectorAll('label.item').length;if(t)c.querySelector('.cnt').textContent=n+' of '+t+' shown'});
+      note.textContent='Showing '+shown+' of '+all.length;store('flt',{q:F.q,sizes:[...F.sizes],cols:[...F.cols]});
+      const chip=(set,box,list)=>box.replaceChildren(...list.map(([v,n])=>h('button',{class:'chip'+(set.has(v)?' on':''),onclick:()=>{set.has(v)?set.delete(v):set.add(v);apply()}},v,h('span',{},n))))
+      chip(F.sizes,sizeBox,sizes);chip(F.cols,colBox,cols)};
+    q.oninput=()=>{F.q=q.value;apply()};
+    const clear=h('button',{class:'btn ghost',onclick:()=>{F.q='';q.value='';F.sizes.clear();F.cols.clear();apply()}},'Clear');
+    const bar=h('div',{class:'card'},h('div',{class:'row'},h('b',{},'Narrow down'),q,clear,note),sizes.length?h('div',{class:'mute',style:'margin-top:10px'},'Size'):null,sizes.length?sizeBox:null,cols.length?h('div',{class:'mute',style:'margin-top:4px'},'Colour'):null,cols.length?colBox:null);
+    const first=res.querySelector('.store-card');first?res.insertBefore(bar,first):res.append(bar);apply()}
+  async function run(fresh){store('q',sku.value);if(store('qterm')!==sku.value){store('sel',{});store('flt',null);store('qterm',sku.value)}busy(true);res.replaceChildren(h('p',{class:'mute'},fresh?'Downloading products from OnBuy… this can take a while.':'Searching…'));
+    try{const d=await api('/api/search',{sku:sku.value,fresh});res.replaceChildren(...(d.understood?[h('div',{class:'card',style:'padding:12px 20px'},h('b',{},'Understood as: '),'Product '+d.understood.product+' · '+d.understood.size+' · '+d.understood.colour)]:[]),...d.stores.map(card));addFilter(d);restoreSel()}catch(e){res.replaceChildren(h('p',{class:'err'},e.message))}busy(false)}
   function card(s){
     if(s.error)return h('div',{class:'card'},h('h2',{},s.store),h('p',{class:'err'},'Could not load: '+s.error));
     const cbs=[];const rows=s.items.map(i=>{const cb=h('input',{type:'checkbox',checked:!i.extra});cb.dataset.store=s.store;cb.dataset.sku=i.sku;cbs.push(cb);
-      return h('label',{class:'item'},cb,i.image?h('img',{class:'thumb',src:i.image,loading:'lazy',alt:''}):h('div',{class:'thumb'},(i.sku||'?')[0]),
+      return h('label',{class:'item','data-size':i.size||'','data-colour':i.colour||'','data-text':[i.sku,i.name,i.colour,i.size].join(' ').toLowerCase()},cb,i.image?h('img',{class:'thumb',src:i.image,loading:'lazy',alt:''}):h('div',{class:'thumb'},(i.sku||'?')[0]),
         h('div',{class:'grow'},h('div',{class:'mono'},i.sku),h('div',{class:'mute'},i.name)),i.extra?h('span',{class:'badge'},'in a combined pack · not ticked'):null,h('span',{class:'badge '+(i.stock===0?'out':'in')},i.stock===0?'Out':'Stock '+fmt(i.stock)))});
-    return h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:6px'},h('h2',{class:'grow',style:'margin:0'},s.store+' · '+s.items.length+' found'),h('span',{class:'mute'},'of '+fmt(s.total)+' SKUs · list from '+s.loaded),
-      s.items.length?h('button',{class:'btn ghost',onclick:()=>{const all=cbs.every(c=>c.checked);cbs.forEach(c=>c.checked=!all);saveSel()}},'Select / clear'):null),rows.length?rows:h('p',{class:'mute'},'No matching SKU'))}
+    return h('div',{class:'card store-card'},h('div',{class:'row',style:'margin-bottom:6px'},h('h2',{class:'grow',style:'margin:0'},s.store+' · ',h('span',{class:'cnt'},s.items.length+' found')),h('span',{class:'mute'},'of '+fmt(s.total)+' SKUs · list from '+s.loaded),
+      s.items.length?h('button',{class:'btn ghost',onclick:()=>{const vs=cbs.filter(vis),all=vs.every(c=>c.checked);vs.forEach(c=>c.checked=!all);saveSel()}},'Select / clear'):null),rows.length?rows:h('p',{class:'mute'},'No matching SKU'))}
   async function set(stock){
-    const picked={};res.querySelectorAll('input[type=checkbox]:checked').forEach(c=>(picked[c.dataset.store]??=[]).push(c.dataset.sku));
+    const picked={};res.querySelectorAll('input[type=checkbox]:checked').forEach(c=>{if(vis(c))(picked[c.dataset.store]??=[]).push(c.dataset.sku)});
     const n=Object.values(picked).flat().length;if(!n)return toast('Search for a SKU and tick at least one variation.','err');
     if(!Number.isInteger(stock)||stock<0)return toast('Enter a valid stock level.','err');const ns=Object.keys(picked).length;if(!await confirmBox({title:stock===0?'Stock out':'Set stock level',body:`This sets ${n} listing${n>1?'s':''} to ${stock} in ${ns} store${ns>1?'s':''}.`,ok:stock===0?'Stock out':'Set stock',danger:stock===0}))return;
     busy(true);try{const d=await api('/api/update',{stock,picked});toast('Updated '+d.reduce((a,r)=>a+r.sent,0)+' listings'+(d.some(r=>r.failed)?'. Some failed, see below.':''),d.some(r=>r.failed)?'err':'ok');
@@ -222,7 +239,7 @@ function stockView(){
   sku.onkeydown=e=>{if(e.key==='Enter')run(false)};
   if(window.pendingQ){sku.value=window.pendingQ;window.pendingQ='';store('q',sku.value);setTimeout(()=>run(false),50)}else if(sku.value.trim())setTimeout(()=>run(false),50)
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Stock update'),h('div',{class:'mute'},'Search once, tick the variations, then fill or empty them in every store'))),
-    h('div',{class:'card bulk'},h('div',{class:'row'},sku,h('button',{class:'btn',onclick:()=>run(false)},'Search all stores'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=true);saveSel()}},'Select all'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=false);saveSel()}},'Deselect all')),
+    h('div',{class:'card bulk'},h('div',{class:'row'},sku,h('button',{class:'btn',onclick:()=>run(false)},'Search all stores'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('input[type=checkbox]').forEach(c=>{if(vis(c))c.checked=true});saveSel()}},'Select all'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('input[type=checkbox]').forEach(c=>{if(vis(c))c.checked=false});saveSel()}},'Deselect all')),
       h('div',{class:'row',style:'margin-top:12px'},h('span',{},'Quantity'),qty,h('button',{class:'btn green',onclick:()=>set(Number(qty.value))},'Stock in (set level)'),h('button',{class:'btn red',onclick:()=>set(0)},'Stock out (set 0)'))),sum,res)}
 
 async function actView(){
@@ -293,46 +310,6 @@ async function storesView(){
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Stores'),h('div',{class:'mute'},'Load each store’s product list so searching is instant'))),
     h('div',{class:'card scroll'},h('table',{},h('tr',{},h('th',{},'Store'),h('th',{},'Product list'),h('th',{},'')),s.stores.map(row))),
     h('p',{class:'mute'},'Product lists also refresh by themselves every evening around 7 pm (Pakistan time). The CSV needs a column called sku (and can have stock and name). Importing replaces that store’s list. Downloading from OnBuy is slower, so use it when you have no export.'))}
-async function mapView(){
-  const d=await api('/api/mapping');const PEND={c:[],s:[]};
-  const SAVEALL=h('button',{class:'btn green'},'Save all typed answers');
-  SAVEALL.onclick=async()=>{const colours=PEND.c.filter(([t,i])=>i.value.trim()).map(([t,i])=>({alias:t,name:i.value.trim()})),skus=PEND.s.filter(([s,p])=>p.value.trim()).map(([s,p,z,c])=>({sku:s,prod:p.value,size:z.value,colour:c.value}));
-    if(!colours.length&&!skus.length)return toast('Type at least one answer first.','err');SAVEALL.disabled=true;SAVEALL.textContent='Saving…';
-    try{await api('/api/mapping/bulk',{colours,skus});Object.keys(localStorage).filter(k=>k.startsWith('ui:d:')).forEach(k=>localStorage.removeItem(k));go('map')}catch(e){toast(e.message,'err');SAVEALL.disabled=false;SAVEALL.textContent='Save all typed answers'}};const pct=d.total?Math.round(d.ok/d.total*100):0;
-  const say=(t,c)=>h('span',{class:c||'mute'},t);
-  const run=async(btn,f)=>{btn.disabled=true;const old=btn.textContent;btn.textContent='Saving…';try{await f();go('map')}catch(e){toast(e.message,'err');btn.disabled=false;btn.textContent=old}};
-  const file=h('input',{type:'file',accept:'.csv,text/csv',hidden:true}),msg=h('p',{class:'mute'});
-  file.onchange=async()=>{if(!file.files[0])return;msg.textContent='Reading the file…';try{const r=await api('/api/mapping/records',{csv:await file.files[0].text()});msg.textContent=`Linked ${fmt(r.rows)} SKUs and learned ${fmt(r.learned)} new colour codes.`;setTimeout(()=>go('map'),1800)}catch(e){msg.textContent=e.message}};
-  const teach=h('div',{class:'card'},h('h2',{},'Teach it from your records file'),
-    h('p',{class:'mute'},'Upload the SKU records file from your other system. It has the columns SKU Code and Product SKU. The system links each SKU to its product, size and colour, and learns the colour codes (like TE = Teal).'),
-    h('div',{class:'row'},h('button',{class:'btn',onclick:()=>file.click()},'Upload records file (CSV)'),file),msg);
-  const colRows=d.unknown.map(u=>{const inp=h('input',{placeholder:'Colour name',style:'width:150px'}),_d=(inp.value=store('d:c:'+u.tok)||'',inp.oninput=()=>store('d:c:'+u.tok,inp.value),PEND.c.push([u.tok,inp])),save=h('button',{class:'btn'},'Save'),keep=h('button',{class:'btn ghost',title:'It is already a proper name'},'Keep as it is');
-    save.onclick=()=>run(save,()=>api('/api/mapping/word',{kind:'colour',alias:u.tok,name:inp.value}));
-    keep.onclick=()=>run(keep,()=>api('/api/mapping/word',{kind:'colour',alias:u.tok,name:u.tok[0].toUpperCase()+u.tok.slice(1)}));
-    return h('tr',{},h('td',{},h('b',{class:'mono'},u.tok.toUpperCase())),h('td',{class:'n'},fmt(u.n)),h('td',{class:'mono mute'},u.sample),
-      h('td',{},h('div',{class:'row'},inp,...u.ideas.map(i=>h('button',{class:'btn ghost',onclick:()=>inp.value=i},i)),save,keep)))});
-  const colours=h('div',{class:'card scroll'},h('h2',{},'Colour codes to confirm ('+d.unknown.length+')'),
-    d.unknown.length?[h('p',{class:'mute'},'Type what each code means once. Every SKU that uses it is understood from then on. Words that are already real names, like Milo, can be kept as they are.'),
-      h('table',{},h('tr',{},h('th',{},'Code'),h('th',{class:'n'},'SKUs'),h('th',{},'Example'),h('th',{},'Means')),colRows)]:h('p',{class:'mute'},'Nothing to confirm.'));
-  const irr=d.irregular.map(s=>{const f=n=>h('input',{placeholder:n,style:'width:110px'}),p=f('Product code'),z=f('Size e.g. 18x18'),c=f('Colour'),b=h('button',{class:'btn'},'Save');[p,z,c].forEach((x,i)=>{x.value=store('d:s:'+s+i)||'';x.oninput=()=>store('d:s:'+s+i,x.value)});PEND.s.push([s,p,z,c]);
-    b.onclick=()=>run(b,()=>api('/api/mapping/sku',{sku:s,prod:p.value,size:z.value,colour:c.value}));
-    return h('tr',{},h('td',{class:'mono'},s),h('td',{},h('div',{class:'row'},p,z,c,b)))});
-  const odd=d.irregular.length?h('div',{class:'card scroll'},h('h2',{},'SKUs it could not read ('+d.irregular.length+')'),h('p',{class:'mute'},'Tell it what each one is. Only the product code is needed.'),h('table',{},irr)):null;
-  const pRows=d.products.map(p=>{const n=h('input',{value:p.name,placeholder:'Product name',style:'width:230px'}),b=h('button',{class:'btn ghost'},'Save name');
-    b.onclick=()=>run(b,()=>api('/api/mapping/word',{kind:'product',alias:p.code,name:n.value}));
-    return h('tr',{},h('td',{},h('b',{class:'mono'},p.code)),h('td',{class:'n'},fmt(p.n)),h('td',{class:'mono mute'},p.sample),h('td',{},h('div',{class:'row'},n,b)))});
-  const nc=h('input',{placeholder:'Short code, e.g. MD',style:'width:140px'}),nn=h('input',{placeholder:'Name, e.g. Microfiber Duvet',style:'width:240px'}),nb=h('button',{class:'btn'},'Add product');
-  nb.onclick=()=>run(nb,()=>api('/api/mapping/word',{kind:'product',alias:nc.value,name:nn.value}));
-  const prods=h('div',{class:'card scroll'},h('h2',{},'Products'),h('p',{class:'mute'},'Give each short code a name, so people can search for it in words (for example “velvet cushion cover teal 18x18”). A brand-new product? Add its short code and name below, then describe any odd SKUs above.'),
-    h('div',{class:'row',style:'margin-bottom:14px'},nc,nn,nb),h('table',{},h('tr',{},h('th',{},'Code'),h('th',{class:'n'},'SKUs'),h('th',{},'Example'),h('th',{},'Name')),pRows));
-  const wRows=d.words.map(w=>h('tr',{},h('td',{},w.kind),h('td',{class:'mono'},w.alias),h('td',{},w.canon),h('td',{class:'mute'},w.src),h('td',{},h('button',{class:'btn ghost',onclick:e=>run(e.target,()=>api('/api/mapping/word/delete',{kind:w.kind,alias:w.alias}))},'Remove'))));
-  const ig=h('input',{placeholder:'Word to ignore, e.g. a store code',style:'width:240px'}),ib=h('button',{class:'btn ghost'},'Ignore this word');
-  ib.onclick=()=>run(ib,()=>api('/api/mapping/word',{kind:'ignore',alias:ig.value}));
-  const dict=h('div',{class:'card scroll'},h('h2',{},'What it has learned ('+d.words.length+')'),h('div',{class:'row',style:'margin-bottom:12px'},ig,ib),
-    d.words.length?h('table',{},h('tr',{},...['Type','Code','Means','Learned from',''].map(t=>h('th',{},t))),wRows):h('p',{class:'mute'},'Nothing yet.'));
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Mapping'),h('div',{class:'mute'},'Teach the system what your SKUs mean')),SAVEALL),
-    h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},'Understood automatically'),h('div',{class:'mute'},fmt(d.ok)+' of '+fmt(d.total)+' SKUs have a product, size and colour')),h('div',{style:'width:260px'},h('div',{class:'bar'},h('i',{style:'width:'+pct+'%'}))),h('b',{style:'color:var(--blue);font-size:22px'},pct+'%'),(()=>{const r=h('button',{class:'btn ghost',title:'Read every SKU again with the latest rules'},'Re-check all SKUs');r.onclick=()=>run(r,()=>api('/api/mapping/reparse',{}));return r})())),
-    teach,colours,odd,prods,dict)}
 boot();
 </script></html>
 '''

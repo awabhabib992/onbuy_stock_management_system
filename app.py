@@ -446,6 +446,13 @@ def search():
                    "where l.norm like ? and (p.status is null or p.status<>'ok' or p.prod<>?)"); args.append(pq["prod"])
         for r in q(sql + " order by l.store, l.sku limit 3000", args):
             found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": False}
+    cn = {squash(r["canon"]): r["canon"] for r in q("select canon from words where kind='colour'")}
+    keys, attrs = list(found), {}
+    for i in range(0, len(keys), 400):   # size and colour of each result, so the page can narrow them down
+        part = keys[i:i + 400]
+        for r in q("select store, sku, size, c1 from lparse where idx=0 and sku in (%s)" % ",".join("?" * len(part)), [k[1] for k in part]): attrs[(r["store"], r["sku"])] = (r["size"], r["c1"])
+    for k, v in found.items():
+        sz, c1 = attrs.get(k, ("", "")); v["size"], v["colour"] = sz or "", (cn.get(c1) or c1.title()) if c1 else ""
     tot = {r["store"]: r["n"] for r in q("select store, count(*) n from listing group by store")}
     info = {r["store"]: r["loaded"] for r in q("select * from storeinfo")}
     names = {r["alias"]: r["canon"] for r in q("select alias, canon from words where kind='pname'")}
@@ -455,24 +462,6 @@ def search():
         for v in o["items"]: v.pop("store")
     und = pq and {"product": names.get(pq["prod"]) or pq["prod"], "size": pq["size"] or "any size", "colour": pq["colour"] or "any colour"}
     return jsonify(understood=und, stores=out)
-
-@app.get("/api/mapping")
-@need(admin=True)
-def mapping():
-    ensure_parsed()
-    t = q("select count(*) n, sum(case when status='ok' then 1 else 0 end) ok from lparse where idx=0", one=True)
-    w = [dict(r) for r in q("select kind, alias, canon, src from words order by kind, alias")]
-    cols = {r["canon"] for r in w if r["kind"] == "colour"} | {x.title() for x in COLOUR_VOCAB}
-    pnames = {r["alias"]: r["canon"] for r in w if r["kind"] == "pname"}
-    unknown = []
-    for r in q("select tok, count(*) n, min(sku) sample from lparse where status='colour' group by tok order by n desc limit 150"):
-        unknown.append({"tok": r["tok"], "n": r["n"], "sample": r["sample"],
-                        "ideas": sorted(c for c in cols if squash(c).startswith(r["tok"][:2]))[:5]})
-    return jsonify(total=t["n"], ok=int(t["ok"] or 0), unknown=unknown,
-                   irregular=[r["sku"] for r in q("select distinct sku from lparse where idx=0 and status='product' order by sku limit 100")],
-                   products=[{"code": r["prod"], "n": r["n"], "sample": r["sample"], "name": pnames.get(r["prod"], "")}
-                             for r in q("select prod, count(*) n, min(sku) sample from lparse where idx=0 and prod<>'' group by prod order by n desc limit 300")],
-                   words=[x for x in w if x["kind"] != "pname"])
 
 @app.get("/api/catalog")
 @need()
@@ -536,20 +525,6 @@ def prodopt():
     else: q("insert into prodopt values(?,?,?,?,?) on conflict(code, kind, key) do update set val=excluded.val, mode=excluded.mode", (code, kind, key, val, mode))
     return jsonify(ok=True)
 
-@app.post("/api/mapping/bulk")   # save many answers at once, read the SKUs again once
-@need(admin=True)
-def map_bulk():
-    b, n = request.get_json(), 0
-    for c in b.get("colours", []):
-        if str(c.get("alias", "")).strip() and str(c.get("name", "")).strip(): upsert_word("colour", squash(c["alias"]), str(c["name"]).strip()[:60]); n += 1
-    for s in b.get("skus", []):
-        prod = re.sub(r"[^A-Z0-9]", "", str(s.get("prod", "")).upper())
-        if prod and s.get("sku"):
-            q("insert into skumap values(?,?,?,?,?,'manual') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, src='manual'",
-              (s["sku"], prod, re.sub(r"\s+", "", str(s.get("size", "")).lower()), str(s.get("colour", "")).strip(), None)); n += 1
-    reparse()
-    return jsonify(saved=n)
-
 @app.post("/api/catalog/import")
 @need(admin=True)
 def catalog_import():
@@ -560,68 +535,6 @@ def catalog_import():
     q("insert into catalog values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub", data, many=True)
     q("insert into words values('product',?,?,'catalog') on conflict(kind, alias) do update set canon=excluded.canon", [(squash(d[1]), d[0]) for d in data], many=True)
     return jsonify(saved=len(data))
-
-@app.post("/api/mapping/reparse")
-@need(admin=True)
-def map_reparse(): reparse(); return jsonify(ok=True)
-
-@app.post("/api/mapping/word")
-@need(admin=True)
-def map_word():
-    b = request.get_json(); kind, alias, name = b.get("kind"), str(b.get("alias", "")).strip(), str(b.get("name", "")).strip()
-    if kind == "colour":
-        if not alias or not name: return jsonify(error="Type the colour name"), 400
-        key = squash(alias); upsert_word("colour", key, name)
-        reparse(pairs=[(r["store"], r["sku"]) for r in q("select distinct store, sku from lparse where tok=?", (key,))])
-    elif kind == "product":
-        code = re.sub(r"[^A-Z0-9]", "", alias.upper())
-        if not code or not name: return jsonify(error="Type the short code and the product name"), 400
-        upsert_word("product", squash(code), code); upsert_word("product", squash(name), code); upsert_word("pname", code, name); reparse()
-    elif kind == "ignore":
-        if not alias: return jsonify(error="Type the word to ignore"), 400
-        upsert_word("ignore", re.sub(r"[^A-Z0-9]", "", alias.upper()), ""); reparse()
-    else: return jsonify(error="Unknown kind"), 400
-    return jsonify(ok=True)
-
-@app.post("/api/mapping/word/delete")
-@need(admin=True)
-def map_word_delete():
-    b = request.get_json(); q("delete from words where kind=? and alias=?", (b.get("kind"), b.get("alias"))); reparse()
-    return jsonify(ok=True)
-
-@app.post("/api/mapping/sku")
-@need(admin=True)
-def map_sku():
-    b = request.get_json(); sku, prod = str(b.get("sku", "")).strip(), re.sub(r"[^A-Z0-9]", "", str(b.get("prod", "")).upper())
-    size = re.sub(r"\s+", "", str(b.get("size", "")).lower())
-    if size and not re.fullmatch(r"\d{1,3}x\d{1,3}", size):
-        size = {"single": "single", "double": "double", "king": "king", "superking": "super king", "queen": "queen"}.get(size, "")
-        if not size: return jsonify(error="Size looks like 18x18, or Single / Double / King / Super King"), 400
-    if not sku or not prod: return jsonify(error="Product code is needed"), 400
-    q("insert into skumap values(?,?,?,?,?,'manual') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, src='manual'",
-      (sku, prod, size, str(b.get("colour", "")).strip(), None))
-    reparse(pairs=[(r["store"], r["sku"]) for r in q("select store, sku from listing where sku=?", (sku,))])
-    return jsonify(ok=True)
-
-@app.post("/api/mapping/records")   # the file your other system exports: links each SKU to its readable product SKU
-@need(admin=True)
-def map_records():
-    rd = csv.DictReader(io.StringIO(str(request.get_json().get("csv", "")).lstrip("\ufeff")))
-    rows = [{(k or "").strip().lower(): (v or "").strip() for k, v in r.items()} for r in rd]
-    if not rows or "sku code" not in rows[0] or "product sku" not in rows[0]:
-        return jsonify(error="The file needs the columns 'SKU Code' and 'Product SKU'"), 400
-    ctx, learned, data = load_ctx(), 0, []
-    for r in rows:
-        code, readable = r["sku code"], r["product sku"]
-        if not code or not readable: continue
-        rd_ = parse_comp(readable, ctx); colour = title(rd_["cwords"])
-        _, _, _, tok = resolve_colour(parse_comp(code.split("+")[0], ctx)["cwords"], ctx)
-        if tok and colour and tok not in ctx.aliases:
-            upsert_word("colour", tok, colour, "records"); ctx.aliases[tok] = colour; learned += 1
-        data.append((code, ctx.prod_alias.get(squash(rd_["prod"]), rd_["prod"]), rd_["size"], colour, num(r.get("pack quantity"))))
-    q("insert into skumap values(?,?,?,?,?,'records') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, qty=excluded.qty, src='records'", data, many=True)
-    reparse()
-    return jsonify(rows=len(data), learned=learned)
 
 @app.post("/api/update")
 @need()

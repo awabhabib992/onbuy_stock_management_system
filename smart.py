@@ -1,7 +1,7 @@
 """Understands SKUs: product code, size, colour, pack quantity, and combined (a+b) SKUs."""
 import re
 
-PARSER_VERSION = "5"   # change this number whenever the reading rules change
+PARSER_VERSION = "6"   # change this number whenever the reading rules change
 FILLER = {"SET", "PACK", "OF", "PAIR"}   # pack words, never part of a colour
 BASE_NOISE = {"SF", "ON", "MBL", "FBA"}
 COLOUR_VOCAB = set("""black white offwhite beige brown burgundy charcoal silver teal pink rose ochre yellow grey gray gold blue navy
@@ -99,7 +99,7 @@ def resolve_colour(cw, ctx):
     if not sq: return "", "", "", ""
     if sq in ctx.aliases: disp = ctx.aliases[sq]
     elif len(sq) >= 5 or sq in ctx.vocab or any(squash(w) in ctx.vocab for w in cw): disp = title(cw)
-    else: return "", "", "", sq
+    else: disp = title(cw)
     return disp, squash(disp), "".join(sorted(squash(w) for w in disp.split())), ""
 
 def keys_for(disp): return squash(disp), "".join(sorted(squash(w) for w in str(disp).split()))
