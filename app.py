@@ -61,13 +61,15 @@ for ddl in [
     "create table if not exists meta(k text primary key, v text)",
     "create table if not exists catalog(code text primary key, name text, main text, sub text)",
     "create table if not exists prodopt(code text, kind text, key text, val text, mode text, primary key(code, kind, key))",
+    "create table if not exists prodhide(code text primary key)",
+    "create table if not exists prodmerge(code text primary key, target text)",
     "create table if not exists tokens(store text primary key, token text, exp bigint)",
     "create table if not exists throttle(k text, ts bigint)",
     "create index if not exists t_k on throttle(k)",
     "create table if not exists otp(email text primary key, code_hash text, exp bigint, tries integer, tok_hash text, tok_exp bigint)",
 ]: q(ddl)
 
-SEED = """FTS25|25cm Fitted Sheet|Bedding|Fitted Sheets
+SEED = """FTS25|25cm Plain Fitted Sheet|Bedding|Fitted Sheets
 FTS30|30cm Fitted Sheet|Bedding|Fitted Sheets
 FTS40|40cm Plain Fitted Sheet|Bedding|Fitted Sheets
 SFTS40|40cm Stripe Fitted Sheet|Bedding|Fitted Sheets
@@ -129,7 +131,7 @@ CRSR|Sapphire Curtain Rods|Curtain Rods|Curtain Rods
 CRLD|Lamp Design Curtain Rods|Curtain Rods|Curtain Rods"""
 
 def seed():   # your product list; runs once, edit anything on the Products page afterwards
-    if (q("select v from meta where k='seed'", one=True) or {}).get("v") == "3": return
+    if (q("select v from meta where k='seed'", one=True) or {}).get("v") == "4": return
     cat, wrd = [], []
     for line in SEED.strip().splitlines():
         codes, name, main, sub = [x.strip() for x in line.split("|")]
@@ -144,7 +146,8 @@ def seed():   # your product list; runs once, edit anything on the Products page
     opts += [("SGIR", "colour", squash(v), v, "add") for v in ["Beige", "Black", "Cream", "Grey", "Navy", "Ochre", "Pink", "Rust", "Tie Dye Grey",
                                                               "Tie Dye Light Grey", "Tie Dye Teal", "Tie Dye Lilac", "Tie Dye Beige", "Tie Dye Cream"]]
     q("insert into prodopt values(?,?,?,?,?) on conflict(code, kind, key) do nothing", opts, many=True)
-    q("insert into meta values('seed','3') on conflict(k) do update set v=excluded.v")
+    q("update catalog set name='25cm Plain Fitted Sheet' where code='FTS25' and name='25cm Fitted Sheet'")
+    q("insert into meta values('seed','4') on conflict(k) do update set v=excluded.v")
 seed()
 
 def blocked(key, limit, window):
@@ -321,7 +324,7 @@ def view(r):
     img = r.get("image_url") or r.get("image") or ""
     if not img and isinstance(r.get("images"), list) and r["images"]: img = r["images"][0]
     return {"sku": str(r.get("sku") or "").strip(), "stock": num(r.get("stock")), "image": img if isinstance(img, str) and img.startswith("http") else "",
-            "name": str(r.get("name") or r.get("product_name") or "")[:120], "group": r.get("group_sku") or ""}
+            "name": str(r.get("name") or r.get("product_name") or r.get("title") or r.get("product title") or r.get("product name") or r.get("listing title") or "")[:200], "group": r.get("group_sku") or ""}
 
 def put(store, rows, ver):
     data = [(store, v["sku"], words(v["sku"]) + words(v["group"]), v["stock"], v["name"], v["image"], ver)
@@ -399,14 +402,16 @@ def load_ctx(with_skumap=True):
     w = q("select kind, alias, canon from words")
     return Ctx({r["alias"]: r["canon"] for r in w if r["kind"] == "colour"}, [r["alias"] for r in w if r["kind"] == "ignore"],
                [re.split(r"\W+", s["name"].strip())[0] for s in STORES], {r["alias"]: r["canon"] for r in w if r["kind"] == "product"},
-               {r["sku"]: dict(r) for r in q("select * from skumap")} if with_skumap else {})
+               {r["sku"]: dict(r) for r in q("select * from skumap")} if with_skumap else {},
+               pnames={r["code"]: r["name"] for r in q("select code, name from catalog")})
 
 def reparse(store=None, pairs=None):
     """Work out product / size / colour for listings again (after a new list or a new rule)."""
     c = load_ctx()
-    if pairs is None: targets = [(r["store"], r["sku"]) for r in q("select store, sku from listing" + (" where store=?" if store else ""), (store,) if store else ())]
-    else: targets = pairs
-    rows = [(s, k, *comp) for s, k in targets for comp in parse_sku(k, c)]
+    if pairs is None: found = q("select store, sku, name from listing" + (" where store=?" if store else ""), (store,) if store else ())
+    else: found = [{"store": a, "sku": b, "name": ""} for a, b in pairs]
+    targets = [(r["store"], r["sku"]) for r in found]
+    rows = [(r["store"], r["sku"], *comp) for r in found for comp in parse_sku(r["sku"], c, r["name"] or "")]
     if pairs is not None: q("delete from lparse where store=? and sku=?", targets, many=True)
     elif store: q("delete from lparse where store=?", (store,))
     else: q("delete from lparse")
@@ -425,14 +430,14 @@ def upsert_word(kind, alias, canon, src="manual"):
 @app.post("/api/search")
 @need()
 def search():
-    raw = request.get_json()["sku"]; term = words(raw)
+    raw = request.get_json()["sku"]; term = squash(raw)
     ensure_parsed()
     ctx = load_ctx(False)
     pq = parse_query(raw, ctx, known_products(ctx, [r["prod"] for r in q("select distinct prod from lparse where prod<>''")]))
     found = {}
     if pq:
         sql, args = ("select l.store, l.sku, l.stock, l.name, l.image, min(p.idx) idx from lparse p join listing l "
-                     "on l.store=p.store and l.sku=p.sku where p.prod=?"), [pq["prod"]]
+                     "on l.store=p.store and l.sku=p.sku where p.prod in (%s)" % ",".join("?" * len(pq["prods"]))), list(pq["prods"])
         if pq["size"]: sql += " and p.size=?"; args.append(pq["size"])
         if pq["keys"]:
             ph = ",".join("?" * len(pq["keys"])); sql += f" and (p.c1 in ({ph}) or p.c2 in ({ph}) or p.tok in ({ph}))"; args += pq["keys"] * 3
@@ -440,10 +445,10 @@ def search():
             found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": r["idx"] > 0}
     if term.strip():
         # when the system understood the search, a listing it reads as a different colour or size (Milo Neutral vs Milo) stays out
-        sql, args = "select l.store, l.sku, l.stock, l.name, l.image from listing l where l.norm like ?", ["%" + term + "%"]
+        sql, args = "select l.store, l.sku, l.stock, l.name, l.image from listing l where replace(l.norm, ' ', '') like ?", ["%" + term + "%"]
         if pq:
             sql = ("select l.store, l.sku, l.stock, l.name, l.image from listing l left join lparse p on p.store=l.store and p.sku=l.sku and p.idx=0 "
-                   "where l.norm like ? and (p.status is null or p.status<>'ok' or p.prod<>?)"); args.append(pq["prod"])
+                   "where replace(l.norm, ' ', '') like ? and (p.status is null or p.status<>'ok' or p.prod not in (%s))" % ",".join("?" * len(pq["prods"]))); args += pq["prods"]
         for r in q(sql + " order by l.store, l.sku limit 3000", args):
             found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": False}
     cn = {squash(r["canon"]): r["canon"] for r in q("select canon from words where kind='colour'")}
@@ -460,20 +465,57 @@ def search():
             "loaded": when(info.get(s["name"])) or "not loaded"} for s in STORES]
     for o in out:
         for v in o["items"]: v.pop("store")
-    und = pq and {"product": names.get(pq["prod"]) or pq["prod"], "size": pq["size"] or "any size", "colour": pq["colour"] or "any colour"}
+    und = pq and {"product": ", ".join(names.get(c) or c for c in pq["prods"][:3]) + (" and more" if len(pq["prods"]) > 3 else ""), "size": pq["size"] or "any size", "colour": pq["colour"] or "any colour"}
     return jsonify(understood=und, stores=out)
 
 @app.get("/api/catalog")
 @need()
 def catalog():
     ensure_parsed()
-    st = {r["code"]: r for r in q("""select p.prod code, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p
+    st = {r["code"]: r for r in q("""select p.prod code, count(*) n, min(l.name) sample, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p
           join listing l on l.store=p.store and l.sku=p.sku where p.idx=0 and p.prod<>'' group by p.prod""")}
     cat = {r["code"]: dict(r) for r in q("select * from catalog")}
+    hid, mer = {r["code"] for r in q("select code from prodhide")}, {r["code"]: r["target"] for r in q("select code, target from prodmerge")}
     rows = [{"code": c, "name": cat.get(c, {}).get("name") or "", "main": cat.get(c, {}).get("main") or "Uncategorised",
-             "sub": cat.get(c, {}).get("sub") or "Other", "n": int(st[c]["n"]) if c in st else 0, "out": int(st[c]["outn"] or 0) if c in st else 0}
-            for c in set(st) | set(cat)]
+             "sub": cat.get(c, {}).get("sub") or "Other", "sample": (st[c]["sample"] or "")[:90] if c in st else "", "n": int(st[c]["n"]) if c in st else 0,
+             "out": int(st[c]["outn"] or 0) if c in st else 0, "hidden": c in hid, "into": mer.get(c), "merged": sorted(k for k, v in mer.items() if v == c)}
+            for c in set(st) | set(cat) | set(mer) | hid]
     return jsonify(sorted(rows, key=lambda r: (r["main"], r["sub"], r["code"])))
+
+def clean(c): return re.sub(r"[^A-Z0-9]", "", str(c or "").upper())
+
+@app.post("/api/catalog/remove")
+@need(admin=True)
+def catalog_remove():
+    q("insert into prodhide values(?) on conflict(code) do nothing", (clean(request.get_json().get("code")),)); return jsonify(ok=True)
+
+@app.post("/api/catalog/restore")
+@need(admin=True)
+def catalog_restore():
+    q("delete from prodhide where code=?", (clean(request.get_json().get("code")),)); return jsonify(ok=True)
+
+@app.post("/api/catalog/merge")
+@need(admin=True)
+def catalog_merge():
+    b = request.get_json(); code, into = clean(b.get("code")), clean(b.get("into"))
+    into = (q("select target from prodmerge where code=?", (into,), one=True) or {"target": into})["target"]
+    if not code or not into or code == into: return jsonify(error="Pick a different product to merge into"), 400
+    q("update prodmerge set target=? where target=?", (into, code))
+    q("insert into prodmerge values(?,?) on conflict(code) do update set target=excluded.target", (code, into))
+    q("update words set canon=? where kind='product' and canon=?", (into, code))
+    upsert_word("product", squash(code), into, "merge")
+    reparse()
+    return jsonify(ok=True)
+
+@app.post("/api/catalog/unmerge")
+@need(admin=True)
+def catalog_unmerge():
+    code = clean(request.get_json().get("code")); q("delete from prodmerge where code=?", (code,))
+    upsert_word("product", squash(code), code, "merge")
+    row = q("select name from catalog where code=?", (code,), one=True)
+    if row: upsert_word("product", squash(row["name"]), code, "catalog")
+    reparse()
+    return jsonify(ok=True)
 
 @app.post("/api/catalog")
 @need(admin=True)

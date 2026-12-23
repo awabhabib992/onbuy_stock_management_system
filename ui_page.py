@@ -267,7 +267,7 @@ async function usersView(){
       h('td',{},h('div',{class:'row'},h('button',{class:'btn ghost',onclick:()=>drawer({title:'Edit email',sub:x.username,fields:[{key:'email',label:'Email address',type:'email',value:x.email||''}],onSave:async v=>{await api('/api/users/'+encodeURIComponent(x.username),{email:v.email});toast('Email saved');go('users')}})},'Edit email'),h('button',{class:'btn ghost',onclick:()=>drawer({title:'Reset password',sub:x.username,fields:[{key:'password',label:'New password',type:'password',hint:'At least 8 characters'}],save:'Change password',onSave:async v=>{await api('/api/users/'+encodeURIComponent(x.username),{password:v.password});toast('Password changed for '+x.username);go('users')}})},'Reset password'),
         x.username===me.user?null:h('button',{class:'btn ghost',onclick:()=>act(x.username,{active:!x.active})},x.active?'Disable':'Enable'))))))))}
 async function prodView(){
-  const rows=await api('/api/catalog'),panel=h('div'),tree={};rows.forEach(r=>((tree[r.main]??={})[r.sub]??=[]).push(r));
+  const all=await api('/api/catalog'),rows=all.filter(r=>!r.hidden&&!r.into),retired=all.filter(r=>r.hidden&&!r.into),panel=h('div'),tree={};rows.forEach(r=>((tree[r.main]??={})[r.sub]??=[]).push(r));
   const pct=r=>r.n?Math.round((r.n-r.out)/r.n*100):null,col=p=>p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)',admin=me.role==='admin';
   async function open(r){store('prod',r.code);panel.replaceChildren(h('p',{class:'mute'},'Loading…'));
     const g=await api('/api/grid?code='+encodeURIComponent(r.code)),m={};g.cells.forEach(x=>m[x.size+'|'+x.key]=x);let i=0;
@@ -278,25 +278,32 @@ async function prodView(){
     const cell=(s,c,k)=>{const x=m[s+'|'+c.key];if(!x)return h('td',{},h('div',{class:'hm',style:'--c:var(--line);color:var(--mute);cursor:default',title:'No listing for '+s+' '+c.label},'–'));const p=Math.round((x.n-x.out)/x.n*100);
       return h('td',{},h('div',{class:'hm',style:`--c:${p>=70?'#12805c':p>=40?'#b7791f':'#c43d2e'};animation-delay:${k*14}ms`,title:`${r.name||r.code} · ${s} · ${c.label}\n${x.out} of ${x.n} out of stock. Click to open.`,onclick:()=>{window.pendingQ=[r.code,s,c.label].join(' ');go('stock')}},x.out?x.out+'/'+x.n:'✓'))};
     panel.replaceChildren(h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},(r.name||r.code)+' · sizes and colours'),h('button',{class:'btn',onclick:()=>{window.pendingQ=r.code;go('stock')}},'Open all in Stock update'),h('button',{class:'btn ghost',onclick:()=>{store('prod',null);panel.replaceChildren()}},'Close')),
+      r.merged&&r.merged.length?h('div',{style:'margin:6px 0'},h('b',{},'Merged codes: '),...r.merged.map(c=>h('span',{class:'badge',style:'display:inline-flex;gap:6px;margin:3px'},c,admin?h('a',{href:'#',title:'Split back out',onclick:e=>{e.preventDefault();unmergeDlg(c)}},'✕'):null))):null,
       h('p',{class:'mute'},'Green: in stock. Red: mostly out. Grey dash: no listing yet. Click a square to open exactly that size and colour.'),
       h('div',{style:'margin:8px 0'},h('b',{},'Sizes: '),...g.sizes.map(s=>chip('size',s)),admin?addBox('size','e.g. 80x150'):null,gone('size',g.removed.sizes)),
       h('div',{style:'margin:8px 0 14px'},h('b',{},'Colours: '),...g.colours.map(c=>chip('colour',c.label)),admin?addBox('colour','e.g. Sage'):null,gone('colour',g.removed.colours)),
       g.sizes.length&&g.colours.length?h('div',{class:'scroll'},h('table',{class:'hmt'},h('tr',{},h('th',{},''),...g.colours.map(c=>h('th',{},c.label))),...g.sizes.map(s=>h('tr',{},h('th',{},s),...g.colours.map(c=>cell(s,c,i++)))))):h('p',{class:'mute'},'No sizes or colours yet for this product.')));
     panel.scrollIntoView({behavior:'smooth',block:'start'})}
+  const done=async(f,msg)=>{try{await f();toast(msg);go('prod')}catch(e){toast(e.message,'err')}};
+  const mergeDlg=r=>drawer({title:'Merge '+r.code,sub:'Every listing with the code '+r.code+' will count as the product you pick, in search and in stock health. You can undo it later.',save:'Merge',
+    fields:[{key:'into',label:'Merge into',type:'select',options:rows.filter(x=>x.code!==r.code).sort((a,b)=>a.code.localeCompare(b.code)).map(x=>x.code+' · '+(x.name||'unnamed'))}],
+    onSave:async v=>{await api('/api/catalog/merge',{code:r.code,into:v.into.split(' · ')[0]});toast(r.code+' merged');go('prod')}});
+  const removeDlg=async r=>{if(await confirmBox({title:'Remove '+(r.name||r.code)+'?',body:'It disappears from the Products page. Its listings stay in your stores and can still be found by search. You can restore it at any time.',ok:'Remove',danger:true}))done(()=>api('/api/catalog/remove',{code:r.code}),'Removed')};
+  const unmergeDlg=async c=>{if(await confirmBox({title:'Split '+c+' back out?',body:'Listings with the code '+c+' will count as their own product again.',ok:'Split out'}))done(()=>api('/api/catalog/unmerge',{code:c}),c+' split out')};
   const edit=(r,isNew)=>drawer({title:isNew?'Add product':'Edit product',sub:isNew?'Give the short SKU code a name and a category':'Code '+r.code,save:isNew?'Add product':'Save changes',
-    fields:[...(isNew?[{key:'code',label:'Short SKU code',placeholder:'e.g. MD',hint:'The letters used in your SKUs'}]:[]),{key:'name',label:'Product name',value:r.name,placeholder:'e.g. Microfiber Duvet'},
+    fields:[...(isNew?[{key:'code',label:'Short SKU code',placeholder:'e.g. MD',hint:'The letters used in your SKUs'}]:[]),{key:'name',label:'Product name',value:r.name||r.sample||'',placeholder:'e.g. Microfiber Duvet'},
       {key:'main',label:'Main category',value:r.main==='Uncategorised'?'':r.main,list:[...new Set(rows.map(x=>x.main))],placeholder:'e.g. Duvets'},{key:'sub',label:'Sub category',value:r.sub==='Other'?'':r.sub,list:[...new Set(rows.map(x=>x.sub))],placeholder:'e.g. Microfiber'}],
     onSave:async v=>{await api('/api/catalog',{code:isNew?v.code:r.code,name:v.name,main:v.main,sub:v.sub});toast('Saved');go('prod')}});
-  const card=r=>{const p=pct(r);return h('div',{class:'pc',onclick:()=>open(r)},h('div',{class:'row'},h('b',{class:'grow'},r.name||'Unnamed product, click Edit'),h('span',{class:'badge mono'},r.code)),
+  const card=r=>{const p=pct(r);return h('div',{class:'pc',onclick:()=>open(r)},h('div',{class:'row'},h('b',{class:'grow'},r.name||'Unnamed product, click Edit'),h('span',{class:'badge mono'},r.code)),r.name||!r.sample?null:h('div',{class:'mute',style:'font-size:12px;margin-top:6px'},r.sample),r.merged&&r.merged.length?h('div',{class:'mute',style:'font-size:12px;margin-top:6px'},'Includes '+r.merged.join(', ')):null,
     h('div',{class:'bar',style:'margin:12px 0 6px'},h('i',{style:`width:${p||0}%;background:${p==null?'var(--line)':col(p)}`})),
     h('div',{class:'row'},h('span',{style:'font-weight:700;color:'+(p==null?'var(--mute)':col(p))},p==null?'No listings':p+'% in stock'),h('span',{class:'mute grow',style:'text-align:right'},r.n?r.out+' of '+r.n+' out':''),
-      admin?h('button',{class:'btn ghost',style:'padding:4px 10px',onclick:e=>{e.stopPropagation();edit(r)}},'Edit'):null))};
+      admin?h('span',{class:'row',style:'gap:4px'},...[['Edit',()=>edit(r)],['Merge',()=>mergeDlg(r)],['Remove',()=>removeDlg(r)]].map(([t,f])=>h('button',{class:'btn ghost',style:'padding:4px 9px',onclick:e=>{e.stopPropagation();f()}},t))):null))};
   const add=h('button',{class:'btn ghost',onclick:()=>edit({code:'',name:'',main:'',sub:''},true)},'Add product'),
     file=h('input',{type:'file',accept:'.csv,text/csv',hidden:true}),imp=h('button',{class:'btn ghost',title:'Columns: code, name, main, sub',onclick:()=>file.click()},'Import catalogue (CSV)');
   file.onchange=async()=>{try{const r=await api('/api/catalog/import',{csv:await file.files[0].text()});toast('Saved '+r.saved+' products');go('prod')}catch(e){toast(e.message,'err')}};
   const lr=rows.find(x=>x.code===store('prod'));if(lr)setTimeout(()=>open(lr),60);
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Products'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),admin?h('div',{class:'row'},add,imp,file):null),panel,
-    ...Object.entries(tree).map(([main,subs])=>h('div',{class:'card'},h('h2',{},main),...Object.entries(subs).map(([sub,items])=>h('div',{style:'margin-bottom:18px'},h('div',{class:'mute',style:'margin-bottom:10px;font-weight:600'},sub),h('div',{class:'pgrid'},items.map(card)))))))}
+    ...(retired.length&&admin?[h('div',{class:'card'},h('h2',{},'Removed products ('+retired.length+')'),...retired.map(r=>h('div',{class:'row',style:'padding:6px 0;border-top:1px solid var(--line)'},h('span',{class:'grow'},(r.name||'Unnamed')+' '),h('span',{class:'badge mono'},r.code),h('button',{class:'btn ghost',style:'padding:4px 10px',onclick:()=>done(()=>api('/api/catalog/restore',{code:r.code}),'Restored')},'Restore'))))]:[]),...Object.entries(tree).map(([main,subs])=>h('div',{class:'card'},h('h2',{},main),...Object.entries(subs).map(([sub,items])=>h('div',{style:'margin-bottom:18px'},h('div',{class:'mute',style:'margin-bottom:10px;font-weight:600'},sub),h('div',{class:'pgrid'},items.map(card)))))))}
 
 
 async function storesView(){
