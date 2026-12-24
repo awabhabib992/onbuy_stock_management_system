@@ -1,6 +1,7 @@
-import csv, hashlib, hmac, io, json, os, re, secrets, smtplib, sqlite3, time
+import base64, csv, hashlib, hmac, io, json, os, re, secrets, smtplib, sqlite3, time
 from email.message import EmailMessage
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from functools import wraps
 import requests
 from flask import Flask, Response, g, jsonify, request, session
@@ -63,6 +64,7 @@ for ddl in [
     "create table if not exists prodopt(code text, kind text, key text, val text, mode text, primary key(code, kind, key))",
     "create table if not exists prodhide(code text primary key)",
     "create table if not exists prodmerge(code text primary key, target text)",
+    "create table if not exists ordcache(k text primary key, ts bigint, data text)",
     "create table if not exists tokens(store text primary key, token text, exp bigint)",
     "create table if not exists throttle(k text, ts bigint)",
     "create index if not exists t_k on throttle(k)",
@@ -137,7 +139,7 @@ def seed():   # your product list; runs once, edit anything on the Products page
         codes, name, main, sub = [x.strip() for x in line.split("|")]
         cl = [re.sub(r"[^A-Z0-9]", "", c.upper()) for c in codes.split("/")]
         cat.append((cl[0], name, main, sub)); wrd += [(squash(a), cl[0]) for a in cl + [name]]
-    q("insert into catalog values(?,?,?,?) on conflict(code) do nothing", cat, many=True)
+    q("insert into catalog(code, name, main, sub) values(?,?,?,?) on conflict(code) do nothing", cat, many=True)
     q("insert into words values('product',?,?,'seed') on conflict(kind, alias) do nothing", wrd, many=True)
     tie = [(pre + t, "Tie Dye " + d, "seed") for pre in ("tiedye", "tyedye") for t, d in
            (("grey", "Grey"), ("lightgrey", "Light Grey"), ("teal", "Teal"), ("lilac", "Lilac"), ("beige", "Beige"), ("cream", "Cream"))]
@@ -150,6 +152,17 @@ def seed():   # your product list; runs once, edit anything on the Products page
     q("insert into meta values('seed','4') on conflict(k) do update set v=excluded.v")
 seed()
 
+for _alter in ("alter table users add column pages text", "alter table catalog add column cover text"):
+    try: q(_alter)
+    except Exception: pass   # the column is already there
+
+PAGES = {"dash": "Dashboard", "analytics": "Analytics", "orders": "Orders", "prod": "Products", "stock": "Stock update", "act": "Activity", "rep": "Reports", "stores": "Stores", "users": "Users"}
+STAFF_DEFAULT = ["dash", "analytics", "orders", "prod", "stock", "act", "rep"]
+def allowed(row):
+    if row["role"] == "admin": return list(PAGES)
+    own = [x for x in (row["pages"] or "").split(",") if x in PAGES and x not in ("stores", "users")]
+    return own or STAFF_DEFAULT
+
 def blocked(key, limit, window):
     return q("select count(*) n from throttle where k=? and ts>?", (key, NOW() - window), one=True)["n"] >= limit
 def hit(key):
@@ -157,7 +170,7 @@ def hit(key):
 ip = lambda: (request.headers.get("x-forwarded-for", "").split(",")[0].strip() or request.remote_addr or "?")
 
 # ---------- users, login, password reset ----------
-def need(admin=False):
+def need(admin=False, page=None):
     def deco(f):
         @wraps(f)
         def w(*a, **k):
@@ -165,6 +178,7 @@ def need(admin=False):
             row = u and q("select * from users where username=? and active=1", (u,), one=True)
             if not row: return jsonify(error="login"), 401
             if admin and row["role"] != "admin": return jsonify(error="Admins only"), 403
+            if page and not set(page if isinstance(page, tuple) else (page,)) & set(allowed(row)): return jsonify(error="You do not have access to this page"), 403
             g.user = row
             return f(*a, **k)
         return w
@@ -180,7 +194,7 @@ def new_user(name, email, pw, role):
     if not email: return "Enter a valid email address"
     if len(str(pw)) < 8: return "Password must be at least 8 characters"
     if q("select 1 from users where username=? or email=?", (name, email), one=True): return "That username or email is already used"
-    q("insert into users values(?,?,?,?,1,?)", (name, email, generate_password_hash(pw), role, stamp()))
+    q("insert into users(username, email, hash, role, active, created) values(?,?,?,?,1,?)", (name, email, generate_password_hash(pw), role, stamp()))
 
 @app.get("/api/me")
 def me():
@@ -188,7 +202,7 @@ def me():
     u = session.get("u")
     row = u and q("select * from users where username=? and active=1", (u,), one=True)
     if not row: return jsonify(error="login"), 401
-    return jsonify(user=row["username"], email=row["email"], role=row["role"], stores=[s["name"] for s in STORES])
+    return jsonify(user=row["username"], email=row["email"], role=row["role"], pages=allowed(row), stores=[s["name"] for s in STORES])
 
 @app.post("/api/setup")
 def setup():
@@ -267,7 +281,7 @@ def reset():
 
 @app.get("/api/users")
 @need(admin=True)
-def users(): return jsonify([dict(r) for r in q("select username, email, role, active, created from users order by created")])
+def users(): return jsonify([{**dict(r), "pages": allowed(r)} for r in q("select username, email, role, active, created, pages, 0 as x from users order by created")])
 
 @app.post("/api/users")
 @need(admin=True)
@@ -288,6 +302,10 @@ def edit_user(name):
         if not e: return jsonify(error="Enter a valid email address"), 400
         if q("select 1 from users where email=? and username<>?", (e, name), one=True): return jsonify(error="Email already used"), 400
         q("update users set email=? where username=?", (e, name))
+    if "pages" in b:
+        pg = [x for x in b["pages"] if x in PAGES and x not in ("stores", "users")]
+        if not pg: return jsonify(error="Pick at least one page"), 400
+        q("update users set pages=? where username=?", (",".join(pg), name))
     if "active" in b:
         if name == g.user["username"]: return jsonify(error="You can't disable yourself"), 400
         q("update users set active=? where username=?", (1 if b["active"] else 0, name))
@@ -428,7 +446,7 @@ def upsert_word(kind, alias, canon, src="manual"):
     q("insert into words values(?,?,?,?) on conflict(kind, alias) do update set canon=excluded.canon, src=excluded.src", (kind, alias, canon, src))
 
 @app.post("/api/search")
-@need()
+@need(page="stock")
 def search():
     raw = request.get_json()["sku"]; term = squash(raw)
     ensure_parsed()
@@ -469,20 +487,27 @@ def search():
     return jsonify(understood=und, stores=out)
 
 @app.get("/api/catalog")
-@need()
+@need(page=("prod", "dash", "analytics"))
 def catalog():
     ensure_parsed()
     st = {r["code"]: r for r in q("""select p.prod code, count(*) n, min(l.name) sample, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p
           join listing l on l.store=p.store and l.sku=p.sku where p.idx=0 and p.prod<>'' group by p.prod""")}
-    cat = {r["code"]: dict(r) for r in q("select * from catalog")}
+    cat = {r["code"]: dict(r) for r in q("select code, name, main, sub, case when cover is null or cover='' then 0 else length(cover) end clen from catalog")}
     hid, mer = {r["code"] for r in q("select code from prodhide")}, {r["code"]: r["target"] for r in q("select code, target from prodmerge")}
     rows = [{"code": c, "name": cat.get(c, {}).get("name") or "", "main": cat.get(c, {}).get("main") or "Uncategorised",
              "sub": cat.get(c, {}).get("sub") or "Other", "sample": (st[c]["sample"] or "")[:90] if c in st else "", "n": int(st[c]["n"]) if c in st else 0,
-             "out": int(st[c]["outn"] or 0) if c in st else 0, "hidden": c in hid, "into": mer.get(c), "merged": sorted(k for k, v in mer.items() if v == c)}
+             "out": int(st[c]["outn"] or 0) if c in st else 0, "clen": cat.get(c, {}).get("clen") or 0, "hidden": c in hid, "into": mer.get(c), "merged": sorted(k for k, v in mer.items() if v == c)}
             for c in set(st) | set(cat) | set(mer) | hid]
     return jsonify(sorted(rows, key=lambda r: (r["main"], r["sub"], r["code"])))
 
 def clean(c): return re.sub(r"[^A-Z0-9]", "", str(c or "").upper())
+
+@app.get("/api/cover")
+@need()
+def cover():
+    r = q("select cover from catalog where code=?", (clean(request.args.get("code")),), one=True)
+    if not r or not r["cover"]: return "", 404
+    resp = Response(base64.b64decode(r["cover"].split(",", 1)[1]), mimetype="image/jpeg"); resp.headers["Cache-Control"] = "private, max-age=86400"; return resp
 
 @app.post("/api/catalog/remove")
 @need(admin=True)
@@ -522,13 +547,17 @@ def catalog_unmerge():
 def catalog_save():
     b = request.get_json(); code, name = re.sub(r"[^A-Z0-9]", "", str(b.get("code", "")).upper()), str(b.get("name", "")).strip()[:100]
     if not code or not name: return jsonify(error="A short code and a product name are needed"), 400
-    q("insert into catalog values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub",
+    q("insert into catalog(code, name, main, sub) values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub",
       (code, name, str(b.get("main") or "Uncategorised").strip()[:60], str(b.get("sub") or "Other").strip()[:60]))
     q("insert into words values('product',?,?,'catalog') on conflict(kind, alias) do update set canon=excluded.canon", (squash(name), code))
+    img = str(b.get("cover") or "")
+    if img:
+        if not img.startswith("data:image/jpeg;base64,") or len(img) > 600000: return jsonify(error="Please use a smaller picture"), 400
+        q("update catalog set cover=? where code=?", (img, code))
     return jsonify(ok=True)
 
 @app.get("/api/grid")
-@need()
+@need(page="prod")
 def grid():
     code = request.args.get("code", "")
     cells = q("""select p.size, p.c1 colour, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p join listing l
@@ -574,12 +603,12 @@ def catalog_import():
     data = [(re.sub(r"[^A-Z0-9]", "", r.get("code", "").upper()), r.get("name", "")[:100], r.get("main") or "Uncategorised", r.get("sub") or "Other") for r in rows]
     data = [d for d in data if d[0] and d[1]]
     if not data: return jsonify(error="The file needs the columns code, name, main, sub"), 400
-    q("insert into catalog values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub", data, many=True)
+    q("insert into catalog(code, name, main, sub) values(?,?,?,?) on conflict(code) do update set name=excluded.name, main=excluded.main, sub=excluded.sub", data, many=True)
     q("insert into words values('product',?,?,'catalog') on conflict(kind, alias) do update set canon=excluded.canon", [(squash(d[1]), d[0]) for d in data], many=True)
     return jsonify(saved=len(data))
 
 @app.post("/api/update")
-@need()
+@need(page="stock")
 def update():
     b = request.get_json(); qty, picked = int(b["stock"]), b["picked"]
     if not 0 <= qty <= 100000: return jsonify(error="Bad quantity"), 400
@@ -612,7 +641,7 @@ def update():
 def since(days): return "" if days <= 0 else time.strftime("%Y-%m-%d", time.localtime(time.time() - (days - 1) * 86400))
 
 @app.get("/api/stats")
-@need()
+@need(page=("dash", "analytics"))
 def stats():
     ensure_parsed()
     tot = {r["store"]: r for r in q("select store, count(*) total, sum(case when stock=0 then 1 else 0 end) out_now from listing group by store")}
@@ -630,7 +659,7 @@ def stats():
                    totals={k: sum(r[k] for r in out) for k in ("total", "out_now", "out_today", "in_today")})
 
 @app.get("/api/activity")
-@need()
+@need(page=("act", "dash"))
 def activity():
     store, args = request.args.get("store", ""), [since(int(request.args.get("days", 7)))]
     sql = 'select ts, "user" as user, store, sku, old_stock, new_stock, action, status, note from activity where ts>=?'
@@ -640,7 +669,7 @@ def activity():
 def safe(v): v = "" if v is None else str(v); return "'" + v if v.startswith(("=", "+", "-", "@")) else v
 
 @app.get("/report/<kind>")
-@need()
+@need(page="rep")
 def report(kind):
     out = io.StringIO(); w = csv.writer(out)
     if kind == "activity":
@@ -655,16 +684,95 @@ def report(kind):
     return Response("\ufeff" + out.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename={kind}-{time.strftime('%Y-%m-%d')}.csv"})
 
+def each_store(fn, stores):   # runs one job per store at the same time; a failing store reports its own error
+    def safe(s):
+        try: return {"store": s["name"], **fn(s)}
+        except Exception as e: return {"store": s["name"], "error": str(e)[:200]}
+    with ThreadPoolExecutor(max(len(stores), 1)) as pool: return list(pool.map(safe, stores))
+
+def ts(s):
+    try: return int(datetime.fromisoformat(str(s).replace("Z", "+00:00")[:25]).timestamp())
+    except Exception: return None
+
+def norm_order(store, o):
+    ps = o.get("products") or o.get("items") or []
+    tot = o.get("price_total") or o.get("total") or o.get("price") or (o.get("totals") or {}).get("total") if isinstance(o.get("totals") or {}, dict) else o.get("total")
+    buyer = o.get("buyer") if isinstance(o.get("buyer"), dict) else {}
+    return {"id": str(o.get("order_id") or o.get("id") or ""), "store": store, "status": str(o.get("status") or ""),
+            "created": str(o.get("date") or o.get("created_at") or o.get("created") or o.get("order_date") or ""),
+            "total": "" if tot in (None, "") else str(tot), "buyer": str(buyer.get("name") or o.get("buyer_name") or "")[:60],
+            "items": [{"sku": str(x.get("sku") or ""), "name": str(x.get("name") or x.get("product_name") or "")[:90], "qty": x.get("quantity") or x.get("qty") or 1}
+                      for x in ps if isinstance(x, dict)][:20]}
+
+def fetch_orders(s, status=None, pages=5, since=None):
+    head, out = auth(s), []
+    for i in range(pages):
+        params = {"site_id": SITE, "limit": 100, "offset": i * 100, "sort[created]": "desc"}
+        if status: params["filter[status]"] = status
+        rows = call("GET", "/orders", store=s, headers=head, params=params).get("results", [])
+        if not rows: break
+        out += [norm_order(s["name"], o) for o in rows]
+        if since and (ts(out[-1]["created"]) or since + 1) < since: break
+    return out
+
+def cached(key, fn, ttl=180, refresh=False):
+    r = q("select ts, data from ordcache where k=?", (key,), one=True)
+    if r and not refresh and r["ts"] > NOW() - ttl: return json.loads(r["data"])
+    data = fn()
+    q("insert into ordcache values(?,?,?) on conflict(k) do update set ts=excluded.ts, data=excluded.data", (key, NOW(), json.dumps(data)))
+    return data
+
+STATUS = {"partial": "partially_dispatched", "dispatched": "dispatched", "complete": "complete", "cancelled": "cancelled"}
+def order_list(s, tab, refresh):
+    n, cut = s["name"], NOW() - 86400
+    if tab in ("awaiting", "priority"):
+        L = cached(n + "|awaiting", lambda: fetch_orders(s, "awaiting_dispatch", 5), refresh=refresh)
+        return [o for o in L if (ts(o["created"]) or cut + 1) < cut] if tab == "priority" else L   # priority = waiting more than a day
+    if tab == "last24":
+        return [o for o in cached(n + "|recent", lambda: fetch_orders(s, None, 5, since=cut), refresh=refresh) if (ts(o["created"]) or 0) >= cut]
+    return cached(n + "|" + tab, lambda: fetch_orders(s, STATUS[tab], 1), refresh=refresh)
+
+@app.get("/api/orders")
+@need(page="orders")
+def orders():
+    tab, name, refresh = request.args.get("tab", "awaiting"), request.args.get("store", ""), bool(request.args.get("refresh"))
+    if tab not in STATUS and tab not in ("awaiting", "priority", "last24"): return jsonify(error="Unknown tab"), 400
+    res = each_store(lambda s: {"orders": order_list(s, tab, refresh)}, [s for s in STORES if not name or s["name"] == name])
+    allo = sorted([o for r in res for o in r.get("orders", [])], key=lambda o: ts(o["created"]) or 0, reverse=True)[:400]
+    return jsonify(orders=allo, errors={r["store"]: r["error"] for r in res if "error" in r})
+
+@app.get("/api/orders/summary")
+@need(page=("orders", "analytics"))
+def orders_summary():
+    refresh = bool(request.args.get("refresh"))
+    def one(s):
+        aw, pr, rc = order_list(s, "awaiting", refresh), order_list(s, "priority", False), order_list(s, "last24", refresh)
+        money = lambda o: float(re.sub(r"[^0-9.]", "", o["total"]) or 0) if o["total"] else 0
+        return {"awaiting": len(aw), "priority": len(pr), "last24": len(rc), "revenue24": round(sum(money(o) for o in rc), 2)}
+    return jsonify(each_store(one, STORES))
+
+@app.get("/api/store")
+@need(page="analytics")
+def store_detail():
+    n = request.args.get("name", "")
+    if n not in NAMES: return jsonify(error="Unknown store"), 404
+    t = q("select count(*) n, sum(case when stock=0 then 1 else 0 end) outn from listing where store=?", (n,), one=True)
+    cats = q("""select coalesce(c.main,'Uncategorised') main, count(*) n, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p
+             join listing l on l.store=p.store and l.sku=p.sku left join catalog c on c.code=p.prod where p.idx=0 and l.store=? group by coalesce(c.main,'Uncategorised')""", (n,))
+    oos = q("select sku, name from listing where store=? and stock=0 order by sku limit 300", (n,))
+    return jsonify(total=int(t["n"]), out=int(t["outn"] or 0), cats=[{"main": r["main"], "n": int(r["n"]), "out": int(r["outn"] or 0)} for r in cats], oos=[dict(r) for r in oos])
+
 @app.get("/")
 def home(): return Response(PAGE, mimetype="text/html")
 
 @app.after_request
 def headers(r):
-    r.headers.update({"X-Frame-Options": "DENY", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    r.headers.update({"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
         "Cross-Origin-Opener-Policy": "same-origin",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; "
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; "
                                    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    r.headers.setdefault("Cache-Control", "no-store")
     if DB_URL: r.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return r
 
