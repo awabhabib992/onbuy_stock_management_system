@@ -323,8 +323,12 @@ async function prodView(){
   const add=h('button',{class:'btn ghost',onclick:()=>edit({code:'',name:'',main:'',sub:''},true)},'Add product'),
     file=h('input',{type:'file',accept:'.csv,text/csv',hidden:true}),imp=h('button',{class:'btn ghost',title:'Columns: code, name, main, sub',onclick:()=>file.click()},'Import catalogue (CSV)');
   file.onchange=async()=>{try{const r=await api('/api/catalog/import',{csv:await file.files[0].text()});toast('Saved '+r.saved+' products');go('prod')}catch(e){toast(e.message,'err')}};
+  const skuFile=h('input',{type:'file',accept:'.xlsx,.csv,text/csv',hidden:true}),skuBtn=h('button',{class:'btn ghost',title:'Upload the SKU export from your other system. Every SKU gets its product, size and colour from it',onclick:()=>skuFile.click()},'Import SKU file');
+  skuFile.onchange=async()=>{const f=skuFile.files[0];if(!f)return;if(f.size>3e6)return toast('That file is too big (3 MB at most)','err');skuBtn.disabled=true;skuBtn.textContent='Reading…';
+    const data=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
+    try{const r=await api('/api/skufile',{name:f.name,data});toast(`Linked ${r.linked} SKUs`+(r.learned?`, learned ${r.learned} colour codes`:'')+(r.products?`, added ${r.products} products`:''));go('prod')}catch(e){toast(e.message,'err');skuBtn.disabled=false;skuBtn.textContent='Import SKU file'}};
   const lr=rows.find(x=>x.code===store('prod'));if(lr)setTimeout(()=>open(lr),60);
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Products'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),admin?h('div',{class:'row'},add,imp,file):null),panel,
+  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Products'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),admin?h('div',{class:'row'},add,imp,file,skuBtn,skuFile):null),panel,
     ...(retired.length&&admin?[h('div',{class:'card'},h('h2',{},'Removed products ('+retired.length+')'),...retired.map(r=>h('div',{class:'row',style:'padding:6px 0;border-top:1px solid var(--line)'},h('span',{class:'grow'},(r.name||'Unnamed')+' '),h('span',{class:'badge mono'},r.code),h('button',{class:'btn ghost',style:'padding:4px 10px',onclick:()=>done(()=>api('/api/catalog/restore',{code:r.code}),'Restored')},'Restore'))))]:[]),...Object.entries(tree).map(([main,subs])=>h('div',{class:'card'},h('h2',{},main),...Object.entries(subs).map(([sub,items])=>h('div',{style:'margin-bottom:18px'},h('div',{class:'mute',style:'margin-bottom:10px;font-weight:600'},sub),h('div',{class:'pgrid'},items.map(card)))))))}
 
 
