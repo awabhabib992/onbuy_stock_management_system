@@ -6,7 +6,7 @@ from functools import wraps
 import requests
 from flask import Flask, Response, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
-from smart import PARSER_VERSION, COLOUR_VOCAB, Ctx, keys_for, known_products, parse_comp, parse_query, parse_sku, resolve_colour, size_of, squash, title
+from smart import parse_title, PARSER_VERSION, COLOUR_VOCAB, Ctx, keys_for, known_products, parse_comp, parse_query, parse_sku, resolve_colour, size_of, squash, title
 from ui_page import PAGE
 
 API, SITE = "https://api.onbuy.com/v2", 2000   # 2000 = OnBuy UK
@@ -508,6 +508,44 @@ def cover():
     r = q("select cover from catalog where code=?", (clean(request.args.get("code")),), one=True)
     if not r or not r["cover"]: return "", 404
     resp = Response(base64.b64decode(r["cover"].split(",", 1)[1]), mimetype="image/jpeg"); resp.headers["Cache-Control"] = "private, max-age=86400"; return resp
+
+def read_table(name, raw):
+    """Rows of a .csv or .xlsx file as dictionaries with lower-case column names."""
+    if name.endswith(".xlsx"):
+        from openpyxl import load_workbook
+        rows = list(load_workbook(io.BytesIO(raw), read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
+        head = [str(c or "").strip().lower() for c in (rows[0] if rows else [])]
+        return [{h: ("" if v is None else str(v).strip()) for h, v in zip(head, r) if h} for r in rows[1:]]
+    text = raw.decode("utf-8-sig", errors="replace")
+    return [{(k or "").strip().lower(): (v or "").strip() for k, v in r.items()} for r in csv.DictReader(io.StringIO(text))]
+
+@app.post("/api/skufile")   # an export from your other system: it says which size and colour every generated SKU is
+@need(admin=True)
+def sku_file():
+    b = request.get_json(); name = str(b.get("name", "")).lower()
+    if not name.endswith((".xlsx", ".csv")): return jsonify(error="Please upload an .xlsx or .csv file"), 400
+    try: rows = read_table(name, base64.b64decode(str(b.get("data", "")).split(",")[-1]))
+    except Exception: return jsonify(error="That file could not be read"), 400
+    first = lambda r, *keys: next((r[k] for k in keys if r.get(k)), "")
+    ctx, data, learned, prods = load_ctx(), [], 0, {}
+    if not any(first(r, "generated sku", "sku code", "sku") for r in rows): return jsonify(error="The file needs a 'Generated SKU' column (or 'SKU Code')"), 400
+    for r in rows:
+        code = first(r, "generated sku", "sku code", "sku")
+        if not code: continue
+        readable, pname, sub_cat = first(r, "product sku"), first(r, "product name", "title"), first(r, "sub category", "category")
+        prod = size = colour = ""; qty = num(first(r, "pack quantity"))
+        if readable:
+            d = parse_comp(readable, ctx, ids=False); prod = ctx.prod_alias.get(squash(d["prod"]), d["prod"]); size, colour, qty = d["size"], title(d["cwords"]), qty or d["qty"]
+        t = parse_title(pname, ctx) if pname else {}
+        prod, size, colour = prod or t.get("prod", ""), size or t.get("size", ""), colour or t.get("colour", "")
+        _, _, _, tok = resolve_colour(parse_comp(code.split("+")[0], ctx)["cwords"], ctx)
+        if tok and colour and tok not in ctx.aliases: upsert_word("colour", tok, colour, "file"); ctx.aliases[tok] = colour; learned += 1
+        if prod and prod not in ctx.pnames and sub_cat: prods[prod] = sub_cat.title()
+        data.append((code, prod, size, colour, qty))
+    q("insert into skumap values(?,?,?,?,?,'file') on conflict(sku) do update set prod=excluded.prod, size=excluded.size, colour=excluded.colour, qty=excluded.qty, src='file'", data, many=True)
+    if prods: q("insert into catalog(code, name, main, sub) values(?,?,'Uncategorised',?) on conflict(code) do nothing", [(c, n, n) for c, n in prods.items()], many=True)
+    reparse()
+    return jsonify(linked=len(data), learned=learned, products=len(prods))
 
 @app.post("/api/catalog/remove")
 @need(admin=True)

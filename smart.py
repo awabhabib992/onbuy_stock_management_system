@@ -1,7 +1,7 @@
 """Understands SKUs: product code, size, colour, pack quantity, and combined (a+b) SKUs."""
 import re
 
-PARSER_VERSION = "7"   # change this number whenever the reading rules change
+PARSER_VERSION = "8"   # change this number whenever the reading rules change
 FILLER = {"SET", "PACK", "OF", "PAIR"}   # pack words, never part of a colour
 BASE_NOISE = {"SF", "ON", "MBL", "FBA"}
 COLOUR_VOCAB = set("""black white offwhite beige brown burgundy charcoal silver teal pink rose ochre yellow grey gray gold blue navy
@@ -63,7 +63,7 @@ def named_size(ts):
         if t in ("S", "SUPER") and i + 1 < len(ts) and ts[i + 1] == "KING": return "super king", i, i + 1
         if t in NAMED: return NAMED[t], i, i
 
-def parse_comp(text, ctx):
+def parse_comp(text, ctx, ids=True):
     ts = toks(text); size, glued, si, qty = "", "", None, None
     for i, t in enumerate(ts):
         s, g = size_of(t)
@@ -96,7 +96,7 @@ def parse_comp(text, ctx):
     cw = [glued] if glued else []
     for k, t in enumerate(after):
         if digit_id(t): break
-        if letter_id(t, ctx) and all(ctx.noisy(x) or digit_id(x) or letter_id(x, ctx) for x in after[k + 1:]): break
+        if ids and letter_id(t, ctx) and all(ctx.noisy(x) or digit_id(x) or letter_id(x, ctx) for x in after[k + 1:]): break
         if usable(t) and t not in FILLER: cw.append(t)
     return {"prod": prod, "size": size, "qty": qty, "cwords": cw}
 
