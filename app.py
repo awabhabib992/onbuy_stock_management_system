@@ -156,7 +156,7 @@ for _alter in ("alter table users add column pages text", "alter table catalog a
     try: q(_alter)
     except Exception: pass   # the column is already there
 
-PAGES = {"dash": "Dashboard", "analytics": "Analytics", "orders": "Orders", "prod": "Products", "stock": "Stock update", "act": "Activity", "rep": "Reports", "stores": "Stores", "users": "Users"}
+PAGES = {"create": "Create listing", "dash": "Dashboard", "analytics": "Analytics", "orders": "Orders", "prod": "Products", "stock": "Stock update", "act": "Activity", "rep": "Reports", "stores": "Stores", "users": "Users"}
 STAFF_DEFAULT = ["dash", "analytics", "orders", "prod", "stock", "act", "rep"]
 def allowed(row):
     if row["role"] == "admin": return list(PAGES)
@@ -487,7 +487,7 @@ def search():
     return jsonify(understood=und, stores=out)
 
 @app.get("/api/catalog")
-@need(page=("prod", "dash", "analytics"))
+@need(page=("prod", "dash", "analytics", "create"))
 def catalog():
     ensure_parsed()
     st = {r["code"]: r for r in q("""select p.prod code, count(*) n, min(l.name) sample, sum(case when l.stock=0 then 1 else 0 end) outn from lparse p
