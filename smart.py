@@ -198,3 +198,291 @@ def parse_query(text, ctx, prods):
     disp, c1, c2, tok = resolve_colour(cw, ctx)
     if tok: disp, c1, c2 = title(cw), *keys_for(" ".join(cw))
     return {"prod": prod, "prods": prods, "size": size, "colour": disp, "keys": [k for k in {c1, c2, tok} if k]}
+
+
+# Listing validation and SKU imports
+"""Validation for the two-option UK product format, and SKU worksheet matching."""
+
+import csv
+import io
+import re
+import zipfile
+from datetime import datetime
+from urllib.parse import urlsplit
+
+import nh3
+
+TAGS = {"p", "div", "br", "b", "strong", "em", "i", "u", "ul", "ol", "li", "h2", "h3", "s", "blockquote"}
+AXES = {"colour", "size", "material", "capacity", "style", "pack quantity", "length", "width"}
+
+
+def clean_html(value):
+    return nh3.clean(value, tags=TAGS, attributes={})
+
+
+def ean_ok(code):
+    return (
+        bool(re.fullmatch(r"[0-9]{13}", code))
+        and sum(int(n) * (1 if i % 2 == 0 else 3) for i, n in enumerate(code)) % 10 == 0
+    )
+
+
+def image_ok(value):
+    try:
+        url = urlsplit(value)
+        return (
+            url.scheme == "https"
+            and url.hostname
+            and "." in url.hostname
+            and not url.username
+            and not re.search(r"\s", value)
+        )
+    except ValueError:
+        return False
+
+
+def text(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def validate(payload):
+    """Return issues grouped by wizard step. Reject fields the wizard cannot review."""
+    issues, warnings = [], []
+
+    def check(ok, step, message):
+        if not ok and [step, message] not in issues:
+            issues.append([step, message])
+
+    def fields(obj, names):
+        if not isinstance(obj, dict) or set(obj) - set(names.split()):
+            raise ValueError("Unexpected fields")
+
+    def name(obj):
+        fields(obj, "name")
+        return text(obj.get("name"))
+
+    def images(obj, label):
+        extra = obj.get("additional_images", [])
+        check(image_ok(text(obj.get("default_image"))), 2, label + " needs a valid HTTPS main image.")
+        check(
+            isinstance(extra, list) and all(image_ok(text(i)) for i in extra),
+            2,
+            label + " has an invalid additional image URL.",
+        )
+
+    def positive(n):
+        return bool(re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,5})?", text(n))) and float(n) > 0
+
+    def money(n):
+        return positive(str(n)) and bool(re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", str(n)))
+
+    fields(payload, "site_id products")
+    if payload["site_id"] != 2000 or len(payload["products"]) != 1:
+        raise ValueError("Expected one UK product")
+    p = payload["products"][0]
+    fields(
+        p,
+        "product_name category_id brand_name description default_image additional_images published variant_1 variant_2 variants",
+    )
+    check(type(p["published"]) is int and p["published"] in (0, 1), 6, "Choose a publication mode.")
+    check(text(p["brand_name"]), 0, "Enter the brand name.")
+    check(re.fullmatch(r"[1-9][0-9]*", text(p["category_id"])), 0, "Enter a positive category ID.")
+    check(
+        text(p["product_name"]) and len(p["product_name"]) <= 100,
+        0,
+        "Enter a title of 1 to 100 characters.",
+    )
+    a, b = (name(p[k]).casefold() for k in ("variant_1", "variant_2"))
+    check(a and b and a != b, 0, "Give the variations two different names.")
+    if {a, b} - AXES:
+        warnings.append(
+            "OnBuy may list custom names separately. Its supported groups are Colour, Size, Material, Capacity, Style, Pack Quantity, Length and Width."
+        )
+    images(p, "The product")
+    p["description"] = clean_html(text(p["description"]))
+    check(re.sub(r"<[^>]+>|&nbsp;", "", p["description"]).strip(), 4, "Write a product description.")
+    rows = p["variants"]
+    if not isinstance(rows, list) or len(rows) > 1000:
+        raise ValueError("Too many variations")
+    pairs, skus, eans = set(), set(), set()
+    for v in rows:
+        fields(
+            v,
+            "product_codes variant_1 variant_2 listings default_image additional_images summary_points technical_detail",
+        )
+        x, y = name(v["variant_1"]), name(v["variant_2"])
+        label = f"{x} / {y}"
+        pair = (x.casefold(), y.casefold())
+        check(x and y and pair not in pairs, 1, label + " needs unique, non-empty option values.")
+        pairs.add(pair)
+        fields(v["listings"], "new")
+        offer = v["listings"]["new"]
+        fields(
+            offer,
+            "sku price stock group_sku boost_marketing_commission sale_price sale_start_date sale_end_date",
+        )
+        sku = text(offer["sku"])
+        check(
+            sku and sku == offer["sku"] and sku.casefold() not in skus, 3, label + " needs a unique SKU."
+        )
+        skus.add(sku.casefold())
+        codes = v["product_codes"]
+        code = text(codes[0]) if isinstance(codes, list) and len(codes) == 1 else ""
+        check(
+            ean_ok(code) and code not in eans and code == codes[0],
+            3,
+            label + " needs a unique EAN-13 with a valid check digit.",
+        )
+        eans.add(code)
+        images(v, label)
+        points = v["summary_points"]
+        check(
+            isinstance(points, list) and len(points) == 5 and all(map(text, points)),
+            4,
+            label + " needs five summary points.",
+        )
+        check(money(offer["price"]), 5, label + " needs a positive price with up to two decimal places.")
+        check(
+            type(offer["stock"]) is int and 0 <= offer["stock"] <= 2147483647,
+            5,
+            label + " needs a whole stock quantity of zero or more.",
+        )
+        check(text(offer["group_sku"]), 5, "Enter a group SKU.")
+        commission = offer.get("boost_marketing_commission", 0)
+        check(
+            type(commission) in (int, float) and 0 <= commission <= 100,
+            5,
+            "Check the commission percentage.",
+        )
+        if any(k.startswith("sale_") for k in offer):
+            sale = offer.get("sale_price")
+            try:
+                start, end = (
+                    datetime.strptime(offer[k], "%Y-%m-%d %H:%M:%S")
+                    for k in ("sale_start_date", "sale_end_date")
+                )
+                valid = (
+                    start < end
+                    and money(sale)
+                    and money(offer["price"])
+                    and float(sale) < float(offer["price"])
+                )
+            except (KeyError, ValueError, TypeError):
+                valid = False
+            check(valid, 5, label + " needs a lower sale price and valid sale dates.")
+        details = {}
+        for d in v["technical_detail"]:
+            fields(d, "detail_id value unit")
+            key = d["detail_id"]
+            if type(key) is not int or key in details or key <= 0:
+                raise ValueError("Invalid technical detail")
+            details[key] = text(d["value"])
+            if key in (1, 2, 3, 145):
+                check(
+                    positive(details[key]) and text(d.get("unit")),
+                    1,
+                    label + " needs positive measurements with units.",
+                )
+        check(details.get(11), 5, "Enter a material.")
+        check(details.get(145), 1, label + " needs a weight.")
+        if "colour" in (a, b) or "color" in (a, b):
+            check(details.get(274), 1, label + " needs a technical colour.")
+    check(
+        rows and len(rows) == len({x for x, y in pairs}) * len({y for x, y in pairs}),
+        1,
+        "Complete the variation grid.",
+    )
+    return issues, warnings
+
+
+def sheet_rows(file):
+    if file.filename.lower().endswith(".xlsx"):
+        from openpyxl import load_workbook
+
+        with zipfile.ZipFile(file) as archive:
+            if sum(x.file_size for x in archive.infolist()) > 24000000:
+                raise ValueError("Workbook too large")
+        file.seek(0)
+        book = load_workbook(file, read_only=True, data_only=True)
+        try:
+            sheet = book.worksheets[0]
+            if (sheet.max_row or 0) > 20001 or (sheet.max_column or 0) > 150:
+                raise ValueError("Workbook too large")
+            for row in sheet.iter_rows(values_only=True):
+                yield [str(v).strip() if v is not None else "" for v in row]
+        finally:
+            book.close()
+    else:
+        data = file.read().decode("utf-8-sig")
+        delim = max(",\t;", key=data.splitlines()[0].count)
+        for row in csv.reader(io.StringIO(data), delimiter=delim):
+            yield [v.strip() for v in row]
+
+
+def norm(s):
+    return re.sub(r"[^a-z0-9]", "", s.casefold().replace("×", "x").replace("color", "colour"))
+
+
+def match_value(values, explicit, hint):
+    needle = norm(explicit or hint)
+    if not needle:
+        return None
+    hits = []
+    parts = re.findall(r"[a-z0-9]+", hint.casefold())
+    for i, value in enumerate(values):
+        token = norm(value)
+        if not token:
+            continue
+        size = re.match(r"^(\d+)x(\d+)(?:cm|$)", token)
+        if token == needle:
+            hits.append(i)
+        elif size:
+            # Some exported batches use 120170, others 120X170 for the same size.
+            width, length = size.groups()
+            labels = {width + "x" + length, width + length}
+            if explicit:
+                found = needle.removesuffix("cm") in labels
+            else:
+                found = any(re.search(r"(?<!\d)" + x + r"(?!\d)", needle) for x in labels)
+            if found:
+                hits.append(i)
+        elif not explicit:
+            if len(token) <= 3 or token.isdigit():
+                found = token in parts
+            else:
+                found = token in needle
+            if found:
+                hits.append(i)
+    return hits[0] if len(hits) == 1 else None
+
+
+def map_sheet(file, axes):
+    rows = sheet_rows(file)
+    header = [norm(c) for c in next(rows)]
+
+    def column(*names):
+        return next((header.index(norm(k)) for k in names if norm(k) in header), None)
+
+    sku_col = column("generated sku", "sku code", "sku", "seller sku", "product sku")
+    if sku_col is None:
+        raise ValueError("Missing SKU")
+    ean_col = column("ean", "ean13", "product code", "barcode", "gtin")
+    options = [column(axis["name"], f"variant {i+1}", f"variation {i+1}") for i, axis in enumerate(axes)]
+    hints = [column(k) for k in ("product sku", "product name", "title")]
+    out = []
+    for i, row in enumerate(rows):
+        if i >= 20000:
+            raise ValueError("Too many rows")
+
+        def get(j):
+            return row[j] if j is not None and j < len(row) else ""
+
+        sku = get(sku_col)
+        if not sku:
+            continue
+        hint = " ".join(get(j) for j in hints + [sku_col])
+        a, b = [match_value(axis["values"], get(j), hint) for axis, j in zip(axes, options)]
+        out.append(dict(sku=sku, ean=get(ean_col), a=a, b=b))
+    if not out:
+        raise ValueError("No rows")
+    return out

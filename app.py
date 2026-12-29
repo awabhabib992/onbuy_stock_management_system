@@ -4,10 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from functools import wraps
 import requests
-from flask import Flask, Response, g, jsonify, request, session
+from flask import Flask, Response, g, jsonify, request, session, render_template_string, redirect
 from werkzeug.security import check_password_hash, generate_password_hash
 from smart import parse_title, PARSER_VERSION, COLOUR_VOCAB, Ctx, keys_for, known_products, parse_comp, parse_query, parse_sku, resolve_colour, size_of, squash, title
 from ui_page import PAGE
+from smart import validate, map_sheet
+from uuid import uuid4
+import ui_page
 
 API, SITE = "https://api.onbuy.com/v2", 2000   # 2000 = OnBuy UK
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,9 +22,12 @@ NOW = lambda: int(time.time())
 stamp = lambda: time.strftime("%Y-%m-%d %H:%M:%S")
 
 raw = os.environ.get("STORES_JSON")
-STORES = [s for s in (json.loads(raw) if raw else json.load(open(P("stores.json")))) if s.get("consumer_key")]
+configured = json.loads(raw) if raw else (json.load(open(P("stores.json"))) if os.path.exists(P("stores.json")) else [])
+STORES = [s for s in configured if all(str(s.get(k) or "").strip() not in ("", "...") for k in ("name", "consumer_key", "secret_key"))]
 NAMES = {s["name"]: s for s in STORES}
 
+if len(NAMES) != len(STORES):
+    raise ValueError("Store names must be unique")
 app = Flask(__name__)
 SECRET = os.environ.get("SECRET_KEY")
 if not SECRET:
@@ -42,7 +48,7 @@ def q(sql, args=(), one=False, many=False):
     try:
         cur = c.cursor()
         cur.executemany(sql, args) if many else cur.execute(sql, args)
-        rows = cur.fetchall() if cur.description else []
+        rows = [dict(r) for r in cur.fetchall()] if cur.description else []
         c.commit()
         return (rows[0] if rows else None) if one else rows
     finally: c.close()
@@ -208,7 +214,9 @@ def me():
 def setup():
     if q("select 1 from users limit 1", one=True): return jsonify(error="Already set up"), 400
     b, key = request.get_json(), os.environ.get("SETUP_KEY", "")
-    if DB_URL and (not key or not hmac.compare_digest(key, str(b.get("setup_key", "")))):
+    if demo():
+        return jsonify(error="Configure a store before creating an admin."),403
+    if (DB_URL or key or request.remote_addr not in ("127.0.0.1", "::1")) and (not key or not hmac.compare_digest(key.encode(), str(b.get("setup_key", "")).encode())):
         return jsonify(error="Wrong setup key (set SETUP_KEY in your hosting settings)"), 403
     err = new_user(b.get("username", ""), b.get("email", ""), b.get("password", ""), "admin")
     return (jsonify(error=err), 400) if err else jsonify(ok=True)
@@ -332,6 +340,266 @@ def auth(s):
       (s["name"], res["access_token"], NOW() + 600))
     return {"Authorization": res["access_token"]}
 
+# Persist OnBuy creation receipts and apply approved stock and prices.
+def register_publishing(app, q, need, stores, auth, api):
+    q("""create table if not exists creation_jobs(
+        id text primary key, owner text, store text, title text, created bigint,
+        state text, note text, queue_id text, offers text, next_check bigint, fingerprint text)""")
+    q("""create unique index if not exists creation_active on creation_jobs(fingerprint)
+          where state != 'rejected'""")
+    public = "id,store,title,created,state,note,queue_id,next_check"
+
+    def get(job):
+        return dict(q(f"select {public} from creation_jobs where id=?", (job,), one=True))
+
+    def save(job, state, note, queue="", remaining=None, delay=0):
+        q(
+            """update creation_jobs set state=?,note=?,queue_id=?,offers=coalesce(?,offers),
+            next_check=? where id=?""",
+            (
+                state,
+                note[:3000],
+                queue,
+                json.dumps(remaining) if remaining is not None else None,
+                int(time.time()) + delay,
+                job,
+            ),
+        )
+        return get(job)
+
+    def remote(store, method, path, **args):
+        response = requests.request(
+            method, api + path, headers=auth(store), timeout=(8, 45), allow_redirects=False, **args
+        )
+        if response.status_code == 401 and method == "GET":
+            # A new token sometimes takes a few seconds to propagate.
+            time.sleep(2)
+            response = requests.request(
+                method, api + path, headers=auth(store), timeout=(8, 45), allow_redirects=False, **args
+            )
+        if response.status_code == 401:
+            q("delete from tokens where store=?", (store["name"],))
+        if 300 <= response.status_code < 400:
+            raise ValueError("Unexpected redirect from marketplace")
+        response.raise_for_status()
+        return response.json()
+
+    def problem(result):
+        return str(result.get("error") or result.get("message") or "Rejected by OnBuy")[:250]
+
+    @app.post("/api/create/publish")
+    @need(page="create")
+    def publish():
+        body = request.get_json()
+        store = (
+            stores.get(body.get("store"))
+            if isinstance(body, dict) and isinstance(body.get("store"), str)
+            else None
+        )
+        if not store or body.get("confirm") != store["name"] or body.get("live") is not True:
+            return jsonify(error="Select and confirm a configured store."), 400
+        payload = body.get("payload")
+        try:
+            issues, _ = validate(payload)
+            p = payload["products"][0]
+            if issues or p["published"] != 1:
+                return jsonify(error="Correct the listing before publishing.", issues=issues), 400
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            return jsonify(error="Invalid product data."), 400
+        offers = [v["listings"]["new"] for v in p["variants"]]
+        name = store["name"]
+        signature = json.dumps([name, sorted(o["sku"].casefold() for o in offers)])
+        fingerprint = hashlib.sha256(signature.encode()).hexdigest()
+        job = uuid4().hex
+        inserted = q(
+            """insert into creation_jobs values(?,?,?,?,?,'checking','Checking for existing SKUs','',?,0,?)
+                        on conflict do nothing returning id""",
+            (
+                job,
+                g.user["username"],
+                name,
+                p["product_name"],
+                int(time.time()),
+                json.dumps(offers),
+                fingerprint,
+            ),
+            one=True,
+        )
+        if not inserted:
+            return (
+                jsonify(
+                    error="These SKUs have already been submitted to this store. Check submissions before trying again."
+                ),
+                409,
+            )
+        try:
+            for i in range(0, len(offers), 20):
+                skus = [o["sku"] for o in offers[i : i + 20]]
+                result = remote(
+                    store,
+                    "GET",
+                    "/listings",
+                    params={"site_id": 2000, "filter[sku]": skus, "limit": 100},
+                )
+                if (
+                    not isinstance(result.get("results"), list)
+                    or result.get("error")
+                    or result.get("success") is False
+                ):
+                    raise ValueError()
+                if result["results"]:
+                    return jsonify(
+                        save(
+                            job,
+                            "rejected",
+                            "Already listed or conflicting SKUs returned by OnBuy. Check "
+                            + ", ".join(str(r["sku"]) for r in result["results"]),
+                        )
+                    )
+        except Exception:
+            return jsonify(
+                save(
+                    job,
+                    "rejected",
+                    "Could not check existing SKUs. Verify store credentials and retry. Nothing submitted.",
+                )
+            )
+        save(job, "sending", "Sending product. If interrupted, check the seller panel before retrying.")
+        try:
+            result = remote(store, "POST", "/products", json=payload)
+            row = result["results"][0]
+            if row.get("success") is False or row.get("error"):
+                return jsonify(save(job, "rejected", problem(row)))
+            queue = str(row.get("queue_id") or "")
+            if row.get("success") is not True or not re.fullmatch(r"[a-zA-Z0-9_-]+", queue):
+                raise ValueError()
+            return jsonify(
+                save(job, "queued", "Waiting for OnBuy to create the product.", queue, delay=30)
+            )
+        except requests.HTTPError as err:
+            if err.response.status_code in (400, 401, 403, 422, 429):
+                try:
+                    detail = problem(err.response.json())
+                except Exception:
+                    detail = "Check the product and store permissions."
+                return jsonify(save(job, "rejected", f"OnBuy {err.response.status_code} · {detail}"))
+        except Exception:
+            pass
+        return jsonify(
+            save(job, "unknown", "Submission could not be confirmed. Check OnBuy before resubmitting.")
+        )
+
+    def advance(job, manual=False):
+        now = int(time.time())
+        states = "('queued','partial')" if manual else "('queued')"
+        r = q(
+            f"""update creation_jobs set next_check=? where id=? and state in {states}
+                and next_check<=? returning *""",
+            (now + 270, job, now),
+            one=True,
+        )
+        if not r:
+            return get(job)
+        queue = r["queue_id"]
+        store = stores.get(r["store"])
+        offers = json.loads(r["offers"])
+        if not store:
+            return save(job, r["state"], "Store is no longer configured.", queue, delay=60)
+        if r["state"] == "queued":
+            try:
+                result = remote(store, "GET", "/queues/" + queue, params={"site_id": 2000})["results"]
+                if str(result["queue_id"]) != queue:
+                    raise ValueError()
+                status = result["status"].lower()
+                if status in ("failed", "failure", "error"):
+                    return save(job, "rejected", problem(result), queue)
+                if status != "success":
+                    return save(job, "queued", "OnBuy queue status · " + status, queue, delay=60)
+                if "variant_opcs" in result and len(result["variant_opcs"]) != len(offers):
+                    return save(
+                        job,
+                        "unknown",
+                        "The number of created variants differs. Check OnBuy before activating.",
+                        queue,
+                    )
+            except Exception:
+                return save(
+                    job, "queued", "Could not read the queue yet. Will check again.", queue, delay=60
+                )
+        save(job, "activating", "Applying approved prices and stock. Check OnBuy if interrupted.", queue)
+        try:
+            result = remote(store, "PUT", "/listings/by-sku", json={"site_id": 2000, "listings": offers})
+            by_sku = (
+                {row["sku"]: row for row in result["results"]} if result.get("success") is True else {}
+            )
+            failed, reasons = [], []
+            for offer in offers:
+                sku = offer["sku"]
+                row = by_sku.get(sku)
+                if not row or row.get("error") or row.get("success") is False:
+                    failed.append(offer)
+                    reasons.append(f"{sku} · " + (problem(row) if row else "No confirmation"))
+            if failed:
+                return save(
+                    job,
+                    "partial",
+                    f"{len(failed)} unconfirmed. " + " / ".join(reasons),
+                    queue,
+                    failed,
+                    30,
+                )
+            return save(
+                job,
+                "accepted",
+                "OnBuy accepted the stock and prices. Check visibility in the seller panel.",
+                queue,
+                [],
+            )
+        except Exception:
+            return save(
+                job,
+                "partial",
+                "Price and stock update unconfirmed. Check OnBuy before retrying.",
+                queue,
+                offers,
+                60,
+            )
+
+    @app.get("/api/create/jobs")
+    @need(page="create")
+    def jobs():
+        where, args = ("", ()) if g.user["role"] == "admin" else ("where owner=?", (g.user["username"],))
+        return jsonify(
+            [
+                dict(r)
+                for r in q(
+                    f"select {public} from creation_jobs {where} order by created desc limit 100", args
+                )
+            ]
+        )
+
+    @app.post("/api/create/jobs/<job>")
+    @need(page="create")
+    def check(job):
+        body = request.get_json()
+        row = q("select owner, store from creation_jobs where id=?", (job,), one=True)
+        if not row or (g.user["role"] != "admin" and row["owner"] != g.user["username"]):
+            return jsonify(error="Submission unavailable."), 404
+        return jsonify(advance(job, body.get("retry") == row["store"]))
+
+    def tick():
+        for row in q(
+            "select id from creation_jobs where state='queued' and next_check<=? order by next_check limit 2",
+            (int(time.time()),),
+        ):
+            advance(row["id"])
+
+    return tick
+
+
+advance_listings = register_publishing(app, q, need, NAMES, auth, API)
+
+
 def num(v):
     try: return int(float(v))
     except (TypeError, ValueError): return None
@@ -396,6 +664,7 @@ def cron_sync():
     key = os.environ.get("CRON_SECRET", "")
     if not key or not hmac.compare_digest(request.headers.get("Authorization", "").encode(), ("Bearer " + key).encode()):
         return jsonify(error="Unauthorized"), 401
+    advance_listings()
     budget = float(os.environ.get("CRON_SECONDS", "200"))
     def one(s):
         try: return sync_store(s, budget)
@@ -801,7 +1070,74 @@ def store_detail():
     return jsonify(total=int(t["n"]), out=int(t["outn"] or 0), cats=[{"main": r["main"], "n": int(r["n"]), "out": int(r["outn"] or 0)} for r in cats], oos=[dict(r) for r in oos])
 
 @app.get("/")
-def home(): return Response(PAGE, mimetype="text/html")
+def home():
+    return redirect("/listing") if demo() else Response(PAGE, mimetype="text/html")
+
+
+def demo():
+    return not DB_URL and not STORES and not q("select 1 from users limit 1",one=True)
+
+
+def builder_access(f):
+    protected = need(page="create")(f)
+    @wraps(f)
+    def wrapped():
+        if demo():
+            return f()
+        if request.method == "GET" and not session.get("u"):
+            return redirect("/#create")
+        return protected()
+    return wrapped
+
+
+# Embedded so the Vercel deployment only needs these four source files.
+STUDIO_ASSETS = {
+    "studio.css": (ui_page.STUDIO_CSS, "text/css"),
+    "app.js": (ui_page.STUDIO_JS, "application/javascript"),
+    "mark.svg": (ui_page.MARK, "image/svg+xml"),
+    "package.svg": (ui_page.PACKAGE, "image/svg+xml"),
+    "inter.woff2": (base64.b64decode(ui_page.INTER_FONT), "font/woff2"),
+    "Inter-LICENSE.txt": (ui_page.INTER_LICENSE, "text/plain"),
+}
+
+
+@app.get("/studio-assets/<name>")
+def studio_asset(name):
+    if name not in STUDIO_ASSETS:
+        return Response(status=404)
+    data, mime = STUDIO_ASSETS[name]
+    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=0, must-revalidate"})
+
+
+@app.get("/listing")
+@builder_access
+def studio():
+    user = getattr(g,"user",None)
+    return render_template_string(ui_page.STUDIO_HTML, user=user["username"] if user else "", stores=list(NAMES),
+                           back=next((p for p in allowed(user) if p != "create"), "") if user else "")
+
+
+@app.post("/api/create/preview")
+@builder_access
+def preview():
+    payload = request.get_json()
+    try:
+        issues,warnings = validate(payload)
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        return jsonify(error="Check your listing format and use up to 1,000 variations."),400
+    return jsonify(payload=payload,issues=issues,warnings=warnings)
+
+
+@app.post("/api/create/sku")
+@builder_access
+def upload_skus():
+    try:
+        axes = json.loads(request.form["axes"])
+        if len(axes)!=2 or not 0 < len(axes[0]["values"])*len(axes[1]["values"]) <= 1000:
+            raise ValueError()
+        return jsonify(map_sheet(request.files["file"], axes))
+    except Exception:
+        return jsonify(error="Use a CSV or XLSX with a SKU column and up to 20,000 data rows on the first sheet."),400
 
 @app.after_request
 def headers(r):
