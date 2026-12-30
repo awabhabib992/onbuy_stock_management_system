@@ -136,6 +136,24 @@ th{font-weight:600;font-size:11px;white-space:nowrap}td{font-size:13px;padding:1
 .who .grow{min-width:80px}.who a{white-space:nowrap;text-decoration:none;color:var(--blue)}
 @media(max-width:900px){.who::after{display:none}.shell>aside{grid-template-columns:minmax(0,1fr) auto}.shell nav{flex-wrap:wrap}.shell nav a,.shell nav a[data-k=create]{font-size:12px;padding:7px 9px}.shell nav svg.i{width:15px;height:15px}.shell .brand{font-size:16px}.shell .brand img{width:34px}.who{font-size:12px}}
 @media(max-width:600px){.top>.row select{font-size:13px;padding:9px 6px}.top>.row{gap:6px}.top>.row .btn{padding:9px;font-size:13px}.graphs .ct{font-size:18px}.graphs .chart{overflow:visible}.shell nav{gap:4px}}
+ .inventoryFilters{margin-top:14px}.inventoryFilters select{flex:1;min-width:130px}
+.inventoryStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 18px}
+.inventoryStats>div{padding:16px;background:var(--card);border:1px solid var(--line);border-radius:13px;overflow-wrap:anywhere}
+.inventoryStats strong{display:block;font-size:clamp(20px,1.8vw,28px);letter-spacing:-.04em}
+.salesStats{margin-top:10px}.salesStats>div{background:var(--bg);border:none}.salesStats>div:nth-child(2){background:var(--blue2);color:var(--blue)}
+.inventoryRow{display:grid;grid-template-columns:24px 48px minmax(0,2fr) minmax(0,1fr) auto;gap:12px;align-items:center;cursor:pointer;padding:15px 6px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.inventoryRow small{display:block}.inventoryRow input{accent-color:var(--blue);width:18px;height:18px}
+.inventoryRow:has(input:checked){background:var(--blue2)}.inventoryRow .metricIcon{color:var(--blue);background:var(--blue2)}
+.inventoryList>.row{margin-bottom:14px}.stockActions{position:sticky;bottom:12px;z-index:3;padding:16px 20px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 9px 35px #24204821}
+.stockActions b{flex:1}.stockActions input{width:110px}
+@media(max-width:1000px){.inventoryStats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.inventoryStats{gap:7px}.inventoryStats>div{padding:10px}.inventoryStats small{font-size:11px}.inventoryRow{grid-template-columns:22px 1fr auto;gap:7px}.inventoryRow>:nth-child(2){display:none}.inventoryRow>:nth-child(4){grid-column:2}.inventoryRow>:last-child{grid-column:3;grid-row:1}.stockActions{padding:10px}.stockActions button{font-size:13px;flex:1;padding:11px 6px}.stockActions b{min-width:45%}}
+@media(max-width:640px){
+.stockWorkspace .stockActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:center}
+.stockActions input,.stockActions button{width:100%;min-width:0}
+.inventoryList>.row:first-child{display:grid;grid-template-columns:1fr auto;gap:8px}
+.inventoryList>.row:first-child h2{grid-column:1/-1;margin:0}
+}
 </style><div id=app></div>
 <script>
 const $=s=>document.querySelector(s);
@@ -252,16 +270,15 @@ function loginView(setup){
 function identity(){return h('div',{class:'brand'},h('img',{src:'/studio-assets/mark.svg',width:40,alt:''}),h('div',{},h('b',{},'OnCommerce'),h('span',{},'Manager')))}
 ICONS.tag='<path d="M3 3h9l10 10-9 9L3 12z"/><circle cx="8" cy="8" r="1"/>';
 const ADMIN=['stores','users'];
-const VIEWS={dash:['Dashboard','dash',dash],analytics:['Analytics','ana',dash],orders:['Orders','ord',ordersView],prod:['Products','prod',()=>manager(false)],stock:['Stock update','stock',()=>manager(true)],create:['Create listing','add',createView],act:['Activity','act',actView],rep:['Reports','rep',repView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
+const VIEWS={dash:['Dashboard','dash',dash],analytics:['Analytics','ana',dash],orders:['Orders','ord',ordersView],prod:['Products','prod',prodView],stock:['Stock Manager','stock',stockView],create:['Listing Manager','add',createView],act:['Activity','act',actView],rep:['Reports','rep',repView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
 function shell(){
-  const nav=h('nav',{});for(const[k,[t,i]]of Object.entries(VIEWS)){if(!me.pages.includes(k)||k==='analytics'&&me.pages.includes('dash')||k==='stock'&&me.pages.includes('prod'))continue;nav.append(h('a',{'data-k':k,onclick:()=>go(k)},ic(ICONS[i]),['prod','stock'].includes(k)?'Product Manager':k==='analytics'?'Dashboard':t))}
-  if(me.pages.includes('create'))nav.querySelector('[data-k=create]').after(h('a',{href:'/listing#submissions'},ic(ICONS.ord),'Submissions'));
+  const nav=h('nav',{});for(const[k,[t,i]]of Object.entries(VIEWS)){if(!me.pages.includes(k)||k==='analytics'&&me.pages.includes('dash'))continue;nav.append(h('a',{'data-k':k,onclick:()=>go(k)},ic(ICONS[i]),k==='prod'?'Product Manager':k==='analytics'?'Dashboard':t))}
   $('#app').replaceChildren(h('div',{class:'shell'},h('aside',{},identity(),h('div',{class:'navLabel'},'Workspace'),nav,
     h('div',{class:'who'},h('div',{class:'row'},h('div',{class:'grow',style:'cursor:pointer',title:'Your profile and page access',onclick:profile},h('b',{},me.user),h('span',{},me.role)),themeBtn()),h('a',{href:'#',onclick:async e=>{e.preventDefault();await api('/api/logout',{});me=null;boot()}},'Sign out'))),h('main',{id:'main'})))}
 async function go(k){if(k==='dash'&&!me.pages.includes(k)&&me.pages.includes('analytics'))k='analytics';
   if(k==='prod'&&!me.pages.includes(k)&&me.pages.includes('stock'))k='stock';
   if(!VIEWS[k]||!me.pages.includes(k))k=me.pages.find(x=>x!=='create')||me.pages[0]||'dash';location.hash=k;
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.k===k||k==='stock'&&a.dataset.k==='prod'||k==='analytics'&&a.dataset.k==='dash'));
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.k===k||k==='analytics'&&a.dataset.k==='dash'));
   const m=$('#main');m.replaceChildren(h('p',{class:'mute'},'Loading…'));
   try{const view=await VIEWS[k][2]();if(location.hash!=='#'+k)return;m.replaceChildren(view);setTimeout(()=>scrollTo(0,store('scroll:'+k)||0),300)}catch(e){m.replaceChildren(h('p',{class:'err'},e.message))}}
 
@@ -321,7 +338,7 @@ async function dash(){
        h('div',{class:'card'},h('h2',{},'Stock health'),h('div',{class:'wheel',style:'--pct:'+pct+'%'},h('div',{},h('strong',{},n?pct+'%':'—'),h('small',{},'In stock'))),
        ...[['In stock',n-out],['Out of stock',out],['Stocked in today',total('in_today')],['Stocked out today',total('out_today')]].map(([t,v])=>h('div',{class:'lineStat'},t,h('b',{},fmt(v))))));
       const stores=h('div',{class:'card scroll'},h('h2',{},'Store performance'),h('table',{},h('tr',{},...['Store','Orders','Sales','Awaiting','Variations','Out','Last sync'].map(t=>h('th',{},t))),rows.map(r=>h('tr',{class:'clickRow',onclick:()=>storeSheet(r.store)},h('td',{},h('b',{},r.store)),...[r.error?'—':fmt(r.orders),r.error?'—':pounds(r.sales),r.error?'—':fmt(r.waiting),fmt(r.total),fmt(r.out_now),r.loaded_at||'Not synced'].map(t=>h('td',{},t))))));
-      body.replaceChildren(...rows.filter(r=>r.error).map(r=>h('p',{class:'err'},r.store+' excluded from order totals · '+r.error)),top,charts,stores,...(!filter.value?[chartCard(s,cat)]:[]),h('div',{class:'card'},h('h2',{},'Recent stock changes today'),actTable(a.filter(r=>!filter.value||r.store===filter.value))));
+      body.replaceChildren(...rows.filter(r=>r.error).map(r=>h('p',{class:'err'},r.store+' excluded from order totals · '+r.error)),salesCards(data,rows),top,charts,stores,...(!filter.value?[chartCard(s,cat)]:[]),h('div',{class:'card'},h('h2',{},'Recent stock changes today'),actTable(a.filter(r=>!filter.value||r.store===filter.value))));
     };
     filter.onchange=draw;draw();
   }catch(e){body.replaceChildren(h('p',{class:'err'},e.message))}
@@ -329,66 +346,105 @@ async function dash(){
  range.onchange=()=>load(false);refresh.onclick=()=>load(true);load(false);
  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Dashboard'),h('div',{class:'mute'},'Orders and sales for the selected period · Latest saved stock')),h('div',{class:'row'},filter,range,refresh)),body)
 }
-async function manager(stock){
- const sections=[['prod','Catalogue'],['stock','Update stock']].filter(([key])=>me.pages.includes(key));
- const active=stock?'stock':'prod';
- const view=stock?stockView():await prodView();
- const bar=view.querySelector('.top');
- if(bar)bar.firstElementChild.remove();
- return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Product Manager'),h('div',{class:'mute'},'Manage your catalogue and stock across stores')),h('div',{class:'seg'},sections.map(([k,l])=>h('button',{class:active===k?'on':'',onclick:()=>go(k)},l)))),view)
-}
 function stockView(){
-  const sku=h('input',{class:'grow',placeholder:'Type a product like PVCC_18x18_Teal, or any part of a SKU'}),qty=h('input',{type:'number',min:'0',max:'100000',value:'10',style:'width:100px'}),
-    res=h('div'),box=h('div'),sum=h('div');
-  sku.value=store('q')||'';qty.value=store('qty')||qty.value;qty.oninput=()=>store('qty',qty.value);sku.oninput=()=>store('q',sku.value);
-  const vis=c=>{const l=c.closest('.item');return !l||!l.hidden};
-  const saveSel=()=>{const s={};res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>s[c.dataset.store+'|'+c.dataset.sku]=c.checked);store('sel:'+me.user,s)};
-  const restoreSel=()=>{const s=store('sel:'+me.user)||{};res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{const k=c.dataset.store+'|'+c.dataset.sku;if(k in s)c.checked=s[k];c.onchange=saveSel})};
-  function addFilter(d){
-    const all=d.stores.flatMap(s=>s.items);if(all.length<2)return;
-    const sv=store('flt')||{},F={q:sv.q||'',sizes:new Set(sv.sizes||[]),cols:new Set(sv.cols||[]),oos:!!sv.oos};
-    const count=k=>{const m={};all.forEach(i=>{if(i[k])m[i[k]]=(m[i[k]]||0)+1});return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}))};
-    const sizes=count('size'),cols=count('colour'),note=h('span',{class:'mute'}),q=h('input',{placeholder:'Type to narrow down, e.g. teal or 18x18 (like Ctrl+F)',class:'grow',value:F.q}),sizeBox=h('div',{class:'chips'}),colBox=h('div',{class:'chips'});
-    const apply=()=>{const w=F.q.toLowerCase().split(/\s+/).filter(Boolean);let shown=0;
-      res.querySelectorAll('label.item').forEach(l=>{const ok=w.every(x=>l.dataset.text.includes(x))&&(!F.sizes.size||F.sizes.has(l.dataset.size))&&(!F.cols.size||F.cols.has(l.dataset.colour))&&(!F.oos||l.dataset.stock==='0');l.hidden=!ok;if(ok)shown++});
-      res.querySelectorAll('.store-card').forEach(c=>{const n=c.querySelectorAll('label.item:not([hidden])').length,t=c.querySelectorAll('label.item').length;if(t)c.querySelector('.cnt').textContent=n+' of '+t+' shown'});
-      note.textContent='Showing '+shown+' of '+all.length;store('flt',{q:F.q,sizes:[...F.sizes],cols:[...F.cols],oos:F.oos});
-      const chip=(set,box,list)=>box.replaceChildren(...list.map(([v,n])=>h('button',{class:'chip'+(set.has(v)?' on':''),onclick:()=>{set.has(v)?set.delete(v):set.add(v);apply()}},v,h('span',{},n))))
-      chip(F.sizes,sizeBox,sizes);chip(F.cols,colBox,cols)};
-    q.oninput=()=>{F.q=q.value;apply()};
-    const swin=h('input',{type:'checkbox',checked:F.oos}),swEl=h('label',{class:'switch',title:'Show only listings that are out of stock'},swin,h('i'),'Out of stock only');swin.onchange=()=>{F.oos=swin.checked;apply()};
-    const clear=h('button',{class:'btn ghost',onclick:()=>{F.q='';q.value='';F.sizes.clear();F.cols.clear();F.oos=false;swin.checked=false;apply()}},'Clear');
-    const bar=h('div',{class:'card'},h('div',{class:'row'},h('b',{},'Narrow down'),q,swEl,clear,note),sizes.length?h('div',{class:'mute',style:'margin-top:10px'},'Size'):null,sizes.length?sizeBox:null,cols.length?h('div',{class:'mute',style:'margin-top:4px'},'Colour'):null,cols.length?colBox:null);
-    const first=res.querySelector('.store-card');first?res.insertBefore(bar,first):res.append(bar);apply()}
-  async function run(fresh){store('q',sku.value);if(store('qterm')!==sku.value){store('sel:'+me.user,{});store('flt',null);store('qterm',sku.value)}busy(true);res.replaceChildren(h('p',{class:'mute'},fresh?'Downloading products from OnBuy… this can take a while.':'Searching…'));
-    try{const d=await api('/api/search',{sku:sku.value,fresh});res.replaceChildren(...(d.understood?[h('div',{class:'card',style:'padding:12px 20px'},h('b',{},'Understood as: '),'Product '+d.understood.product+' · '+d.understood.size+' · '+d.understood.colour)]:[]),...d.stores.map(card));addFilter(d);restoreSel()}catch(e){res.replaceChildren(h('p',{class:'err'},e.message))}busy(false)}
-  function card(s){
-    if(s.error)return h('div',{class:'card'},h('h2',{},s.store),h('p',{class:'err'},'Could not load: '+s.error));
-    const cbs=[];const rows=s.items.map(i=>{const cb=h('input',{type:'checkbox',checked:false});cb.dataset.store=s.store;cb.dataset.sku=i.sku;cbs.push(cb);
-      return h('label',{class:'item','data-size':i.size||'','data-colour':i.colour||'','data-stock':String(i.stock),'data-text':[i.sku,i.name,i.colour,i.size].join(' ').toLowerCase()},cb,i.image?h('img',{class:'thumb',src:i.image,loading:'lazy',alt:''}):h('div',{class:'thumb'},(i.sku||'?')[0]),
-        h('div',{class:'grow'},h('div',{class:'mono'},i.sku),h('div',{class:'mute'},i.name)),i.extra?h('span',{class:'badge'},'in a combined pack · not ticked'):null,h('span',{class:'badge '+(i.stock===0?'out':'in')},i.stock==null?'Unknown':i.stock===0?'Out':'Stock '+fmt(i.stock)))});
-    return h('div',{class:'card store-card'},h('div',{class:'row',style:'margin-bottom:6px'},h('h2',{class:'grow',style:'margin:0'},s.store+' · ',h('span',{class:'cnt'},s.items.length+' found')),h('span',{class:'mute'},'of '+fmt(s.total)+' SKUs · list from '+s.loaded),
-      s.items.length?h('button',{class:'btn ghost',onclick:()=>{const vs=cbs.filter(vis),all=vs.every(c=>c.checked);vs.forEach(c=>c.checked=!all);saveSel()}},'Select / clear'):null),rows.length?rows:h('p',{class:'mute'},'No matching SKU'))}
-  async function set(stock){
-    if(sku.value!==store('qterm'))return toast('Search again before applying changes.','err');
-    const picked=Object.create(null);res.querySelectorAll('label.item input[type=checkbox]:checked').forEach(c=>{if(vis(c))(picked[c.dataset.store]??=[]).push(c.dataset.sku)});
-    const n=Object.values(picked).flat().length;if(!n)return toast('Search for a SKU and tick at least one variation.','err');
-    if(!Number.isInteger(stock)||stock<0||stock>100000)return toast('Enter a valid stock level.','err');const ns=Object.keys(picked).length;if(!await confirmBox({title:stock===0?'Stock out':'Set stock level',body:`This sets ${n} listing${n>1?'s':''} to ${stock} in ${ns} store${ns>1?'s':''}.`,ok:stock===0?'Stock out':'Set stock',danger:stock===0}))return;
-    busy(true);try{const d=await api('/api/update',{stock,picked});toast('Updated '+d.reduce((a,r)=>a+r.sent,0)+' listings'+(d.some(r=>r.failed)?'. Some failed, see below.':''),d.some(r=>r.failed)?'err':'ok');
-      sum.replaceChildren(h('div',{class:'card'},h('h2',{},'Result'),...d.map(r=>h('p',{class:r.error||r.failed?'err':''},r.store+': '+(r.error?'failed, '+r.error:`${r.sent} updated`+(r.failed?`, ${r.failed} failed (${r.note})`:'')))))); store('sel:'+me.user,{});busy(false);await run(false)}
-    catch(e){toast('Update failed: '+e.message+'. Search again to check stock.','err');busy(false)}}
-  sku.onkeydown=e=>{if(e.key==='Enter')run(false)};
-  if(window.pendingQ){sku.value=window.pendingQ;window.pendingQ='';store('q',sku.value);setTimeout(()=>run(false),50)}else if(sku.value.trim())setTimeout(()=>run(false),50)
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Stock update'),h('div',{class:'mute'},'Search once, tick the variations, then fill or empty them in every store'))),
-    h('div',{class:'card bulk'},h('div',{class:'row'},sku,h('button',{class:'btn',onclick:()=>run(false)},'Search all stores'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{if(vis(c))c.checked=true});saveSel()}},'Select all'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{if(vis(c))c.checked=false});saveSel()}},'Deselect all')),
-      h('div',{class:'row',style:'margin-top:12px'},h('span',{},'Quantity'),qty,h('button',{class:'btn green',onclick:()=>set(qty.valueAsNumber)},'Stock in (set level)'),h('button',{class:'btn red',onclick:()=>set(0)},'Stock out (set 0)'))),sum,res)}
-
+ const input=h('input',{placeholder:'Search by SKU, group code or product name',class:'grow','aria-label':'Search listings'});
+ const select=(title)=>h('select',{'aria-label':title},h('option',{value:''},title));
+ const shop=select('All stores'),size=select('All sizes'),colour=select('All colours'),availability=select('All stock levels');
+ me.stores.forEach(n=>shop.add(new Option(n,n)));
+ availability.add(new Option('Out of stock','out'));availability.add(new Option('In stock','in'));
+ const out=h('div'),summary=h('div'),count=h('b'),notice=h('div'),qty=h('input',{type:'number',min:0,max:100000,placeholder:'Units','aria-label':'New stock level'});
+ const btn=(t,f,c='ghost')=>h('button',{class:'btn '+c,onclick:f},t);
+ const submit=btn('Apply quantity',()=>update(qty.valueAsNumber),'primary'),zero=btn('Set to zero',()=>update(0),'red');
+ let rows=[],visible=[],picked=new Set(),page=0,query='',locked=false;
+ function status(){
+   count.textContent=fmt(picked.size)+' selected';
+   submit.disabled=zero.disabled=locked||!picked.size||query!==input.value.trim();
+ }
+ function draw(){
+   visible=rows.filter(r=>(!shop.value||r.store===shop.value)&&(!size.value||size.value===r.size)&&(!colour.value||colour.value===r.colour)&&(!availability.value||(availability.value==='in'?r.stock>0:r.stock===0)));
+   const slice=visible.slice(page*50,page*50+50);
+   const metric=(label,value)=>h('div',{},h('small',{},label),h('strong',{},fmt(value)));
+   summary.replaceChildren(h('div',{class:'inventoryStats'},metric('Matching listings',visible.length),metric('Stores',new Set(visible.map(r=>r.store)).size),metric('Available units',visible.reduce((n,r)=>n+(r.stock||0),0)),metric('Out of stock',visible.filter(r=>r.stock===0).length)));
+   const grid=h('div',{class:'card inventoryList'});
+   const next=btn('Next',()=>{page++;draw()}),prev=btn('Previous',()=>{page--;draw()});
+   next.disabled=(page+1)*50>=visible.length;prev.disabled=!page;
+   grid.append(h('div',{class:'row'},h('h2',{class:'grow'},'Inventory'),btn('Select all matches',()=>{picked=new Set(visible);draw()}),btn('Clear',()=>{picked.clear();draw()})));
+   for(const r of slice){
+    const cb=h('input',{type:'checkbox',checked:picked.has(r),onchange:()=>{if(cb.checked)picked.add(r);else picked.delete(r);status()}});
+    grid.append(h('label',{class:'inventoryRow'},cb,r.image?h('img',{class:'thumb',loading:'lazy',src:r.image,alt:''}):h('span',{class:'metricIcon'},ic(ICONS.stock)),
+      h('div',{},h('b',{},r.sku),h('small',{},r.name||'Untitled listing'),h('small',{},[r.size,r.colour,r.extra?'Combined pack':''].filter(Boolean).join(' · '))),
+      h('div',{},r.store,h('small',{},r.loaded)),h('span',{class:'badge '+(r.stock===0?'out':'in')},r.stock==null?'Unknown':r.stock===0?'Out':fmt(r.stock)+' units')));
+   }
+   if(!slice.length)grid.append(h('p',{class:'mute'},query?'No listings match these filters. Check the saved store lists.':'Search to find listings across your stores.'));
+   if(visible.length>50)grid.append(h('div',{class:'row'},prev,'Page '+(page+1)+' of '+Math.ceil(visible.length/50),next));
+   out.replaceChildren(grid);status();
+ }
+ for(const f of [shop,size,colour,availability])f.onchange=()=>{page=0;picked.clear();draw()};
+ async function search(){
+   if(locked||!input.value.trim())return;
+   locked=true;query=input.value.trim();page=0;picked.clear();rows=[];status();out.replaceChildren(h('p',{},'Searching…'));
+   try{
+    const data=await api('/api/search',{sku:query});
+    rows=data.stores.flatMap(s=>s.items.map(i=>({...i,store:s.store,loaded:s.loaded})));
+    for(const [f,k] of [[size,'size'],[colour,'colour']]){
+      f.length=1;for(const v of [...new Set(rows.map(r=>r[k]).filter(Boolean))].sort())f.add(new Option(v,v));
+    }
+    draw()
+   }catch(e){out.replaceChildren(h('p',{class:'err'},e.message))}
+   finally{locked=false;status()}
+ }
+ async function update(stock){
+  if(locked||!picked.size||query!==input.value.trim())return;
+  if(!Number.isInteger(stock)||stock<0||stock>100000)return toast('Enter a whole number from 0 to 100,000.','err');
+  const snapshot=[...picked],group=Object.create(null);
+  for(const r of snapshot)(group[r.store]??=[]).push(r.sku);
+  if(!await confirmBox({title:'Set stock to '+stock+'?',body:snapshot.length+' listings across '+Object.keys(group).join(', ')+'. This replaces the current quantity on each listing.',ok:'Confirm update',danger:stock===0}))return;
+  locked=true;status();
+  try{
+    const results=await api('/api/update',{stock,picked:group});
+    notice.replaceChildren(...results.map(r=>h('p',{class:r.failed?'err':'mute'},r.store+' · '+r.sent+' confirmed · '+r.failed+' failed '+r.note)));
+    picked.clear();locked=false;await search()
+  }catch(e){toast(e.message+' Check activity before retrying.','err')}finally{locked=false;status()}
+ }
+ input.onkeydown=e=>{if(e.key==='Enter')search()};input.oninput=status;
+ draw();
+ if(window.pendingQ){input.value=window.pendingQ;window.pendingQ='';search()}
+ return h('div',{class:'stockWorkspace'},h('div',{class:'top'},h('div',{},h('h1',{},'Stock Manager'),h('div',{class:'mute'},'Search saved inventory and update quantities across stores.')),me.role==='admin'?btn('Sync stores',()=>go('stores')):null),
+ h('div',{class:'card'},h('div',{class:'row'},input,btn('Search',search,'primary')),h('div',{class:'row inventoryFilters'},shop,size,colour,availability)),summary,notice,out,
+ h('div',{class:'stockActions row'},count,qty,submit,zero))
+}
+function salesCards(data,rows){
+ const ok=rows.filter(x=>!x.error),dispatch=ok.filter(x=>!x.dispatchError);
+ const val=(key,money=true,items=ok)=>items.length?(money?pounds:fmt)(items.reduce((n,r)=>n+r[key],0)):'—';
+ const metric=(label,value,desc)=>h('div',{},h('small',{},label),h('strong',{},value),desc?h('small',{},desc):null);
+ return h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow'},'Sales & dispatch'),h('small',{},data.zone+' · GBP')),
+  h('div',{class:'inventoryStats salesStats'},metric('Today',val('today')),metric('Yesterday',val('yesterday')),metric('Last 7 days',val('week')),metric('Last 30 days',val('month')),
+  metric('Undispatched',val('awaiting',false,dispatch),val('awaitingValue',true,dispatch)),
+  metric('Yesterday priority',val('ypriority',false,dispatch),val('priorityValue',true,dispatch)),
+  metric('Waiting over 24h',val('priority',false,dispatch)),metric('Last 24 hours',val('revenue24'),val('last24',false)+' orders')),
+  h('small',{},'7 and 30 days include today. Yesterday priority is already included in undispatched. Sales exclude cancellations and full refunds.'),
+  ...rows.filter(r=>r.error||r.dispatchError).map(r=>h('p',{class:'err'},r.store+' · '+(r.error?'Sales and dispatch unavailable':'Dispatch unavailable')+' · '+(r.error||r.dispatchError))))
+}
 async function actView(){
   const st=h('select',{},h('option',{value:''},'All stores'),...me.stores.map(s=>h('option',{},s))),dy=h('select',{},...[[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days'],[0,'All time']].map(([v,t])=>h('option',{value:v},t))),out=h('div');
-  dy.value=7;const load=async()=>out.replaceChildren(actTable(await api(`/api/activity?days=${dy.value}&store=${encodeURIComponent(st.value)}`)));
-  st.onchange=dy.onchange=load;await load();
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Activity'),h('div',{class:'mute'},'Every stock in and stock out, with who did it and when'))),h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:12px'},st,dy),out))}
-
+  const mode=h('select',{'aria-label':'Activity type'},h('option',{value:'all'},'All activity'),h('option',{value:'listings'},'Listings'),h('option',{value:'stock'},'Stock changes'));
+  dy.value=7;
+  let token=0;
+  async function load(){
+    const id=++token,params='?days='+dy.value+'&store='+encodeURIComponent(st.value);
+    try{
+      const [changes,jobs]=await Promise.all([mode.value==='listings'?null:api('/api/activity'+params),mode.value==='stock'?null:api('/api/listing-activity'+params)]);
+      if(token!==id)return;
+      out.replaceChildren();
+      if(jobs)out.append(h('h2',{},'Listing submissions'),h('div',{class:'scroll'},h('table',{},h('tr',{},...['Submitted','User','Store','Product','Variations','Status','Queue ID'].map(t=>h('th',{},t))),
+        jobs.map(r=>h('tr',{},...[r.placed,r.owner,r.store,r.title,r.variants??'Unknown',r.state,r.queue_id||'—'].map(x=>h('td',{},String(x))))))),
+        jobs.length?h('p',{class:'mute'},jobs.length+' submissions'):h('p',{class:'mute'},'No submissions in this period.'));
+      if(changes)out.append(h('h2',{style:'margin-top:24px'},'Stock changes'),actTable(changes))
+    }catch(e){out.replaceChildren(h('p',{class:'err'},e.message))}
+  }
+  st.onchange=dy.onchange=mode.onchange=load;await load();
+  return h('div',{},h('div',{class:'top'},h('h1',{},'Activity')),h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:20px'},mode,st,dy),out))
+}
 function repView(){
   const dy=h('select',{},...[[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days'],[0,'All time']].map(([v,t])=>h('option',{value:v},t))),a=h('a',{class:'btn'},'Download CSV');dy.value=30;
   const link=()=>a.href='/report/activity?days='+dy.value;dy.onchange=link;link();
@@ -447,7 +503,7 @@ async function prodView(){
     const data=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
     try{const r=await api('/api/skufile',{name:f.name,data});toast(`Linked ${r.linked} SKUs`+(r.learned?`, learned ${r.learned} colour codes`:'')+(r.products?`, added ${r.products} products`:''));go('prod')}catch(e){toast(e.message,'err');skuBtn.disabled=false;skuBtn.textContent='Import SKU file'}};
   const lr=rows.find(x=>x.code===store('prod'));if(lr)setTimeout(()=>open(lr),60);
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Products'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),admin?h('div',{class:'row'},add,imp,file,skuBtn,skuFile):null),panel,
+  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Product Manager'),h('div',{class:'mute'},'Browse by category, see stock health, then open a size and colour')),admin?h('div',{class:'row'},add,imp,file,skuBtn,skuFile):null),panel,
     ...(retired.length&&admin?[h('div',{class:'card'},h('h2',{},'Removed products ('+retired.length+')'),...retired.map(r=>h('div',{class:'row',style:'padding:6px 0;border-top:1px solid var(--line)'},h('span',{class:'grow'},(r.name||'Unnamed')+' '),h('span',{class:'badge mono'},r.code),h('button',{class:'btn ghost',style:'padding:4px 10px',onclick:()=>done(()=>api('/api/catalog/restore',{code:r.code}),'Restored')},'Restore'))))]:[]),...Object.entries(tree).map(([main,subs])=>h('div',{class:'card'},h('h2',{},main),...Object.entries(subs).map(([sub,items])=>h('div',{style:'margin-bottom:18px'},h('div',{class:'mute',style:'margin-bottom:10px;font-weight:600'},sub),h('div',{class:'pgrid'},items.map(card)))))))}
 
 
@@ -462,7 +518,7 @@ async function storesView(){
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Stores'),h('div',{class:'mute'},'Load each store’s product list so searching is instant'))),
     h('div',{class:'card scroll'},h('table',{},h('tr',{},h('th',{},'Store'),h('th',{},'Product list'),h('th',{},'')),s.stores.map(row))),
     h('p',{class:'mute'},'Product lists also refresh by themselves every evening around 7 pm (Pakistan time). The CSV needs a column called sku (and can have stock and name). Importing replaces that store’s list. Downloading from OnBuy is slower, so use it when you have no export.'))}
-const PAGENAMES={create:'Create listing',dash:'Dashboard',analytics:'Analytics',orders:'Orders',prod:'Products',stock:'Stock update',act:'Activity',rep:'Reports',stores:'Stores',users:'Users'},ALLP=Object.entries(PAGENAMES).filter(([k])=>k!=='stores'&&k!=='users');
+const PAGENAMES={create:'Listing Manager',dash:'Dashboard',analytics:'Analytics',orders:'Orders',prod:'Products',stock:'Stock Manager',act:'Activity',rep:'Reports',stores:'Stores',users:'Users'},ALLP=Object.entries(PAGENAMES).filter(([k])=>k!=='stores'&&k!=='users');
 const shrink=file=>new Promise((ok,no)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const s=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.72))};img.onerror=no;img.src=u});
 function sheet({title,sub,content,wide}){const ov=h('div',{class:'ov'}),pn=h('aside',{class:'drw'+(wide?' wide':''),role:'dialog','aria-label':title}),body=h('div',{class:'drw-b'},content);
   const esc=e=>{if(e.key==='Escape')close()},close=()=>{pn.classList.add('out');ov.classList.add('out');setTimeout(()=>ov.remove(),260);removeEventListener('keydown',esc)};addEventListener('keydown',esc);
@@ -471,12 +527,12 @@ function sheet({title,sub,content,wide}){const ov=h('div',{class:'ov'}),pn=h('as
 function profile(){sheet({title:me.user,sub:me.email+' · '+me.role,content:h('div',{},h('h2',{style:'font-size:16px'},'Pages you can open'),
   ...Object.entries(PAGENAMES).map(([k,l])=>h('div',{class:'row',style:'padding:10px 0;border-top:1px solid var(--line)'},h('span',{class:'grow'},l),me.pages.includes(k)?h('span',{class:'badge in'},'Allowed'):h('span',{class:'badge out'},'No access'))),
   h('p',{class:'mute',style:'margin-top:14px'},'Need another page? Ask an admin.'))})}
-const fmtDate=s=>{const d=new Date(s);return isNaN(d)?s:d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})};
+const fmtDate=s=>{if(/^\d{4}-\d{2}-\d{2}T/.test(s))return s.slice(0,16).replace("T"," ");const d=new Date(s);return isNaN(d)?s:d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})};
 const stBadge=s=>h('span',{class:'badge '+(/dispatched|complete/.test(s)&&!/partially/.test(s)?'in':/cancel/.test(s)?'out':'')},String(s).replace(/_/g,' '));
 function orderSheet(o){sheet({title:'Order '+o.id,sub:o.store+' · '+fmtDate(o.created),content:h('div',{},h('div',{class:'row'},stBadge(o.status),o.total?h('b',{},o.total):null,o.buyer?h('span',{class:'mute'},o.buyer):null),
   h('h2',{style:'font-size:16px;margin-top:18px'},'Items'),...o.items.map(i=>h('div',{style:'padding:10px 0;border-top:1px solid var(--line)'},h('div',{class:'mono'},i.sku+'  ×'+i.qty),h('div',{class:'mute'},i.name))),o.items.length?null:h('p',{class:'mute'},'OnBuy did not send item details for this order.'))})}
 async function ordersView(){
-  const TABS=[['awaiting','Undispatched'],['priority','Priority'],['partial','Partly dispatched'],['dispatched','Dispatched'],['complete','Complete'],['cancelled','Cancelled'],['last24','Last 24 hours']];
+  const TABS=[['awaiting','Undispatched'],['ypriority','Yesterday priority'],['priority','Over 24h'],['today','Today'],['yesterday','Yesterday'],['partial','Partly dispatched'],['dispatched','Dispatched'],['complete','Complete'],['cancelled','Cancelled'],['last24','Last 24 hours']];
   let tab=store('ord:tab')||'awaiting',rows=[];const stSel=h('select',{'aria-label':'Store'},h('option',{value:''},'All stores'),...me.stores.map(s=>h('option',{value:s},s))),tabs=h('div',{class:'chips'}),sum=h('div'),list=h('div'),qb=h('input',{placeholder:'Filter these orders: number, SKU, buyer…',class:'grow'});
   stSel.value=window.pendingOrders||store('ord:store')||'';window.pendingOrders='';
   const show=()=>{const w=qb.value.toLowerCase().split(/\s+/).filter(Boolean),f=rows.filter(o=>w.every(x=>(o.id+' '+o.store+' '+o.buyer+' '+o.items.map(i=>i.sku+' '+i.name).join(' ')).toLowerCase().includes(x)));
@@ -484,17 +540,27 @@ async function ordersView(){
     list.append(h('div',{class:'card scroll olist'},f.length?h('table',{},h('tr',{},...['Order','Store','Placed','Status','Items','Total'].map(t=>h('th',{},t))),...f.map(o=>h('tr',{style:'cursor:pointer',onclick:()=>orderSheet(o)},h('td',{},h('b',{class:'mono'},o.id)),h('td',{},o.store),h('td',{class:'mute'},fmtDate(o.created)),h('td',{},stBadge(o.status)),
       h('td',{class:'mono'},o.items.slice(0,2).map(i=>i.sku+' ×'+i.qty).join(', ')+(o.items.length>2?' +'+(o.items.length-2):'')),h('td',{},o.total)))):h('p',{class:'mute'},'No orders in this view.')))};
   const drawTabs=()=>tabs.replaceChildren(...TABS.map(([k,l])=>h('button',{class:'chip'+(k===tab?' on':''),title:k==='priority'?'Undispatched for more than 24 hours':'',onclick:()=>{tab=k;store('ord:tab',k);drawTabs();load()}},l)));
-  async function load(refresh){store('ord:store',stSel.value);list.replaceChildren(h('p',{class:'mute'},'Loading orders from OnBuy…'));
-    try{const d=await api('/api/orders?tab='+tab+'&store='+encodeURIComponent(stSel.value)+(refresh?'&refresh=1':''));rows=d.orders;list.replaceChildren();const e=Object.entries(d.errors||{});
+  let orderToken=0;
+  async function load(refresh){const token=++orderToken;store('ord:store',stSel.value);list.replaceChildren(h('p',{class:'mute'},'Loading orders from OnBuy…'));
+    try{const d=await api('/api/orders?tab='+tab+'&store='+encodeURIComponent(stSel.value)+(refresh?'&refresh=1':''));if(token!==orderToken)return;rows=d.orders;list.replaceChildren();const e=Object.entries(d.errors||{});
       if(e.length)list.append(h('div',{class:'card'},h('b',{class:'err'},'Some stores could not be read'),...e.map(([s,m])=>h('div',{class:'mute',style:'font-size:13px'},s+': '+m))));show()}catch(e){list.replaceChildren(h('p',{class:'err'},e.message))}}
-  async function loadSum(refresh){sum.replaceChildren(h('p',{class:'mute'},'Counting orders…'));
-    try{const d=await api('/api/orders/summary'+(refresh?'?refresh=1':'')),ok=d.filter(x=>!x.error),T=k=>ok.reduce((a,x)=>a+(x[k]||0),0);
-      sum.replaceChildren(h('div',{class:'kpis'},kpi('Undispatched',T('awaiting'),'#b7791f'),kpi('Priority (over 24h)',T('priority'),'#c43d2e'),kpi('Orders, last 24h',T('last24'),'#0b63c9'),kpi('Sales (£), last 24h',T('revenue24'),'#12805c')),
-        h('div',{class:'card scroll'},h('table',{},h('tr',{},...['Store','Undispatched','Priority','Last 24h','Sales 24h'].map((t,i)=>h('th',{class:i?'n':''},t))),...d.map(x=>h('tr',{style:'cursor:pointer',onclick:()=>{stSel.value=x.store;load()}},h('td',{},h('b',{},x.store)),
-          x.error?h('td',{colspan:4,class:'mute'},'Could not read: '+x.error):[h('td',{class:'n'},x.awaiting),h('td',{class:'n'},x.priority),h('td',{class:'n'},x.last24),h('td',{class:'n'},x.revenue24)])))),h('p',{class:'mute',style:'margin:8px 0 0'},'Click a store to see only its orders. Figures refresh every few minutes.'))}
-    catch(e){sum.replaceChildren(h('p',{class:'err'},e.message))}}
-  stSel.onchange=()=>load();qb.oninput=show;drawTabs();load();loadSum();
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Orders'),h('div',{class:'mute'},'Every store’s orders from OnBuy, in one place')),h('button',{class:'btn ghost',onclick:()=>{load(true);loadSum(true)}},'Refresh from OnBuy')),sum,
+  let summary,version=0;
+  function paint(){
+    if(!summary)return;
+    const rows=summary.stores.filter(x=>!stSel.value||x.store===stSel.value);
+    sum.replaceChildren(salesCards(summary,rows),h('div',{class:'card scroll'},h('table',{},h('tr',{},...['Store','Undispatched','Yesterday priority','Today','Yesterday','7 days','30 days'].map(t=>h('th',{},t))),
+    rows.map(r=>h('tr',{class:'clickRow',onclick:()=>{stSel.value=r.store;stSel.onchange()}},h('td',{},r.store),...[r.awaiting,r.ypriority,...['today','yesterday','week','month'].map(k=>r.error?'—':pounds(r[k]))].map(v=>h('td',{},String(v??'—'))))))))
+  }
+  async function loadSum(refresh){
+    const id=++version;
+    sum.replaceChildren(h('p',{class:'mute'},'Loading sales and dispatch…'));
+    try{const data=await api('/api/orders/summary'+(refresh?'?refresh=1':''));if(id!==version)return;summary=data;paint()}
+    catch(e){sum.replaceChildren(h('p',{class:'err'},e.message))}
+  }
+  stSel.onchange=()=>{paint();load()};qb.oninput=show;drawTabs();
+  async function refreshAll(force){await loadSum(force);load(force&&['partial','dispatched','complete','cancelled'].includes(tab))}
+  refreshAll(false);
+  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Orders'),h('div',{class:'mute'},'Every store’s orders from OnBuy, in one place')),h('button',{class:'btn ghost',onclick:()=>{refreshAll(true)}},'Refresh from OnBuy')),sum,
     h('div',{class:'card'},h('div',{class:'row'},stSel,qb),tabs),list)}
 async function storeSheet(name){const {close,body}=sheet({title:name,sub:'Stock and orders',wide:true,content:h('p',{class:'mute'},'Loading…')});
   try{const d=await api('/api/store?name='+encodeURIComponent(name)),inn=d.total-d.out,pct=d.total?Math.round(inn/d.total*100):0,oos=h('div'),filt=h('input',{placeholder:'Filter the out of stock list…',style:'min-width:220px'}),ordEl=h('div',{class:'mute'},'Loading orders…');
@@ -524,7 +590,7 @@ STUDIO_HTML = r'''<!doctype html>
 </head>
 <body>
 <header><div class="wrap bar">
-  <a class="identity" style="color:inherit;text-decoration:none" href="/#{{back}}" title="OnCommerce Manager"><img src="/studio-assets/mark.svg" width="35" height="35" alt="">Listing Studio</a>
+  <a class="identity" style="color:inherit;text-decoration:none" href="/#{{back}}" title="OnCommerce Manager"><img src="/studio-assets/mark.svg" width="35" height="35" alt="">Listing Manager</a>
   <div class="market"><svg viewBox="0 0 60 36" width="20" aria-hidden="true"><rect width="60" height="36" fill="#214587"/><path d="M0 0L60 36M60 0L0 36" stroke="white" stroke-width="8"/><path d="M0 0L60 36M60 0L0 36" stroke="#dc2344" stroke-width="3"/><path d="M30 0V36M0 18H60" stroke="white" stroke-width="13"/><path d="M30 0V36M0 18H60" stroke="#dc2344" stroke-width="7"/></svg> OnBuy UK</div>
   <span class="spacer"></span>
   <span id="saved" role="status"></span>

@@ -1,7 +1,10 @@
 import base64, csv, hashlib, hmac, io, json, os, re, secrets, smtplib, sqlite3, time
 from email.message import EmailMessage
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from decimal import Decimal, ROUND_HALF_UP
+REPORT_ZONE=ZoneInfo(os.environ.get('APP_TZ','Asia/Karachi'))
 from functools import wraps
 import requests
 from flask import Flask, Response, g, jsonify, request, session, render_template_string, redirect
@@ -162,7 +165,7 @@ for _alter in ("alter table users add column pages text", "alter table catalog a
     try: q(_alter)
     except Exception: pass   # the column is already there
 
-PAGES = {"create": "Create listing", "dash": "Dashboard", "analytics": "Analytics", "orders": "Orders", "prod": "Products", "stock": "Stock update", "act": "Activity", "rep": "Reports", "stores": "Stores", "users": "Users"}
+PAGES = {"create": "Listing Manager", "dash": "Dashboard", "analytics": "Analytics", "orders": "Orders", "prod": "Products", "stock": "Stock Manager", "act": "Activity", "rep": "Reports", "stores": "Stores", "users": "Users"}
 STAFF_DEFAULT = ["dash", "analytics", "orders", "prod", "stock", "act", "rep"]
 def allowed(row):
     if row["role"] == "admin": return list(PAGES)
@@ -348,6 +351,11 @@ def register_publishing(app, q, need, stores, auth, api):
     q("""create unique index if not exists creation_active on creation_jobs(fingerprint)
           where state != 'rejected'""")
     q("create table if not exists submission_detail(id text primary key, payload text, url text, removed integer default 0)")
+    q("create table if not exists listing_audit(id text primary key, variants integer)")
+    for row in q("""select d.id,d.payload from submission_detail d left join listing_audit a on a.id=d.id
+                    where a.id is null and d.payload is not null"""):
+        count=len(json.loads(row["payload"])["products"][0]["variants"])
+        q("insert into listing_audit values(?,?) on conflict do nothing",(row["id"],count))
     public = "id,store,title,created,state,note,queue_id,next_check"
 
     def get(job):
@@ -433,6 +441,7 @@ def register_publishing(app, q, need, stores, auth, api):
                 ),
                 409,
             )
+        q("insert into listing_audit values(?,?)",(job,len(offers)))
         q("insert into submission_detail(id,payload) values(?,?)",(job,json.dumps(payload)))
         try:
             for i in range(0, len(offers), 20):
@@ -1052,12 +1061,13 @@ def each_store(fn, stores):   # runs one job per store at the same time; a faili
     with ThreadPoolExecutor(max(len(stores), 1)) as pool: return list(pool.map(safe, stores))
 
 def ts(s):
-    try: return int(datetime.fromisoformat(str(s).replace("Z", "+00:00")[:25]).timestamp())
-    except Exception: return None
+    d=datetime.fromisoformat(str(s).replace("Z","+00:00"))
+    return int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp())
 
 def norm_order(store, o):
     ps = o.get("products") or o.get("items") or []
     tot = o.get("price_total") or o.get("total") or o.get("price") or (o.get("totals") or {}).get("total") if isinstance(o.get("totals") or {}, dict) else o.get("total")
+    if o.get("price_total") is not None: tot=o["price_total"]
     buyer = o.get("buyer") if isinstance(o.get("buyer"), dict) else {}
     return {"id": str(o.get("order_id") or o.get("id") or ""), "store": store, "status": str(o.get("status") or ""),
             "created": str(o.get("date") or o.get("created_at") or o.get("created") or o.get("order_date") or ""),
@@ -1070,16 +1080,24 @@ def fetch_orders(s, status=None, pages=5, since=None):
     for i in range(pages):
         params = {"site_id": SITE, "limit": 100, "offset": len(out), "sort[created]": "desc"}
         params["filter[status]"] = status or "all"
+        if since:params["filter[date_from]"]=datetime.fromtimestamp(since,timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         result=call("GET", "/orders", store=s, headers=head, params=params)
         rows=result["results"]
+        if result.get("error") or result.get("success") is False or not isinstance(rows,list):
+            raise ValueError("Order download was not confirmed.")
         total=num((result.get("metadata") or {}).get("total_rows"))
         if not rows: break
-        out += [norm_order(s["name"], o) for o in rows]
+        page=[norm_order(s["name"],o) for o in rows]
+        for o in page:
+            if not o["id"]: raise ValueError("Order ID missing")
+            o["created"]=datetime.fromtimestamp(ts(o["created"]),REPORT_ZONE).isoformat()
+        if out and page[-1]["id"]==out[-1]["id"]:raise ValueError("Repeated order page. Refresh to retry.")
+        out+=page
         if total is not None and len(out)>=total: break
         if since and (ts(out[-1]["created"]) or since + 1) < since: break
     else:
-        if since and (total is None or len(out)<total): raise ValueError("Order range incomplete. Choose a shorter period.")
-    if since and total is not None and not rows and len(out)<total:
+        if (since or status=="awaiting_dispatch") and (total is None or len(out)<total): raise ValueError("Order range incomplete. Choose a shorter period.")
+    if total is not None and not rows and len(out)<total:
         raise ValueError("Order download stopped early. Refresh the dashboard.")
     return list({o["id"]:o for o in out}.values())
 
@@ -1091,59 +1109,109 @@ def cached(key, fn, ttl=180, refresh=False):
     return data
 
 STATUS = {"partial": "partially_dispatched", "dispatched": "dispatched", "complete": "complete", "cancelled": "cancelled"}
-def order_list(s, tab, refresh):
-    n, cut = s["name"], NOW() - 86400
-    if tab in ("awaiting", "priority"):
-        L = cached(n + "|awaiting", lambda: fetch_orders(s, "awaiting_dispatch", 5), refresh=refresh)
-        return [o for o in L if (ts(o["created"]) or cut + 1) < cut] if tab == "priority" else L   # priority = waiting more than a day
-    if tab == "last24":
-        return [o for o in cached(n + "|recent-all", lambda: fetch_orders(s, None, 50, since=cut), refresh=refresh) if (ts(o["created"]) or 0) >= cut]
-    return cached(n + "|" + tab, lambda: fetch_orders(s, STATUS[tab], 1), refresh=refresh)
+def order_day(o):
+    return datetime.fromtimestamp(ts(o["created"]),REPORT_ZONE).date()
+
+def sale_pence(o):
+    if re.search("cancel|^refunded|fully.refunded",o["status"],re.I):
+        return 0
+    amount=Decimal(o["total"].replace("£","").replace(",","").strip())
+    return int((amount*100).quantize(Decimal("1"),rounding=ROUND_HALF_UP))
+
+def waiting_orders(s,refresh):
+    return cached(s["name"]+"|dispatch-v3",lambda:fetch_orders(s,"awaiting_dispatch",200),refresh=refresh)
+
+def recent_orders(s,today,refresh):
+    start=today-timedelta(days=29)
+    cutoff=datetime.combine(start,datetime.min.time(),REPORT_ZONE).timestamp()
+    return cached(s["name"]+"|sales-v3|"+str(today)+"|"+str(REPORT_ZONE),
+                  lambda:fetch_orders(s,None,200,cutoff),refresh=refresh)
+
+def order_list(s,tab,refresh):
+    now=NOW()
+    today=datetime.fromtimestamp(now,REPORT_ZONE).date()
+    if tab in ("awaiting","priority","ypriority"):
+        rows=waiting_orders(s,refresh)
+        if tab=="priority": return [o for o in rows if ts(o["created"])<now-86400]
+        if tab=="ypriority": return [o for o in rows if order_day(o)==today-timedelta(days=1)]
+        return rows
+    if tab in ("today","yesterday","last24"):
+        rows=recent_orders(s,today,refresh)
+        if tab=="last24": return [o for o in rows if now-86400<=ts(o["created"])<=now]
+        return [o for o in rows if order_day(o)==today-timedelta(days=int(tab=="yesterday"))]
+    return cached(s["name"]+"|v3|"+tab,lambda:fetch_orders(s,STATUS[tab],1),refresh=refresh)
 
 @app.get("/api/orders")
 @need(page="orders")
 def orders():
-    tab, name, refresh = request.args.get("tab", "awaiting"), request.args.get("store", ""), bool(request.args.get("refresh"))
-    if tab not in STATUS and tab not in ("awaiting", "priority", "last24"): return jsonify(error="Unknown tab"), 400
-    res = each_store(lambda s: {"orders": order_list(s, tab, refresh)}, [s for s in STORES if not name or s["name"] == name])
-    allo = sorted([o for r in res for o in r.get("orders", [])], key=lambda o: ts(o["created"]) or 0, reverse=True)[:400]
-    return jsonify(orders=allo, errors={r["store"]: r["error"] for r in res if "error" in r})
+    tab,name=request.args.get("tab","awaiting"),request.args.get("store","")
+    if tab not in STATUS and tab not in ("awaiting","priority","last24","ypriority","today","yesterday"):
+        return jsonify(error="Unknown tab"),400
+    refresh=bool(request.args.get("refresh"))
+    res=each_store(lambda s:{"orders":order_list(s,tab,refresh)},[s for s in STORES if not name or s["name"]==name])
+    rows=sorted([o for r in res for o in r.get("orders",[])],key=lambda o:ts(o["created"]),reverse=True)
+    return jsonify(orders=rows,errors={r["store"]:r["error"] for r in res if "error" in r})
+
+def sales_summary(s,now,refresh):
+    today=datetime.fromtimestamp(now,REPORT_ZONE).date()
+    yesterday=today-timedelta(days=1)
+    daily={}
+    totals=dict(today=0,yesterday=0,week=0,month=0,last24=0,revenue24=0)
+    for o in recent_orders(s,today,refresh):
+        placed=ts(o["created"])
+        day=order_day(o)
+        age=(today-day).days
+        if not 0<=age<30 or placed>now:continue
+        value=sale_pence(o)
+        if placed>=now-86400:
+            totals["last24"]+=1
+            totals["revenue24"]+=value
+        totals["month"]+=value
+        if age<7:totals["week"]+=value
+        if age==0:totals["today"]+=value
+        if age==1:totals["yesterday"]+=value
+        d=daily.setdefault(str(day),dict(orders=0,sales=0,waiting=0))
+        d["orders"]+=1
+        d["sales"]+=value
+        d["waiting"]+=int(o["status"].lower().replace(" ","_")=="awaiting_dispatch")
+    try:
+        aw=waiting_orders(s,refresh)
+        yp=[o for o in aw if order_day(o)==yesterday]
+        totals.update(awaiting=len(aw),priority=sum(ts(o["created"])<now-86400 for o in aw),
+                      ypriority=len(yp),awaitingValue=sum(map(sale_pence,aw)),priorityValue=sum(map(sale_pence,yp)))
+    except Exception as exc:
+        totals["dispatchError"]=str(exc)[:180]
+    return dict(daily=daily,**totals)
 
 @app.get("/api/orders/summary")
-@need(page=("orders", "analytics"))
-def orders_summary():
-    refresh = bool(request.args.get("refresh"))
-    def one(s):
-        aw, pr, rc = order_list(s, "awaiting", refresh), order_list(s, "priority", False), order_list(s, "last24", refresh)
-        money = lambda o: float(re.sub(r"[^0-9.]", "", o["total"]) or 0) if o["total"] else 0
-        return {"awaiting": len(aw), "priority": len(pr), "last24": len(rc), "revenue24": round(sum(sale_value(o) for o in rc), 2)}
-    return jsonify(each_store(one, STORES))
-
-def sale_value(o):
-    return float(re.sub(r"[^0-9.-]","",o["total"]) or 0) if not re.search("cancel|^refunded",o["status"],re.I) else 0
-
 @app.get("/api/performance")
-@need(page=("dash","analytics"))
+@need(page=("dash","analytics","orders"))
 def performance():
     days=num(request.args.get("days"))
-    if days not in (1,7,30): days=7
-    start=since(days)
-    cut=ts(start)
-    def one(s):
-        def calculate():
-            orders=fetch_orders(s,None,50,cut)
-            daily={}
-            for o in orders:
-                if (ts(o["created"]) or 0)<cut: continue
-                key=time.strftime("%Y-%m-%d",time.localtime(ts(o["created"])))
-                d=daily.setdefault(key,dict(orders=0,sales=0,waiting=0))
-                d["orders"]+=1
-                d["waiting"]+=int(o["status"].lower().replace(" ","_")=="awaiting_dispatch")
-                d["sales"]+=round(sale_value(o)*100)
-            return dict(daily=daily)
-        return cached("sales|"+s["name"]+"|"+start,calculate,180,refresh)
-    refresh=bool(request.args.get("refresh"))
-    return jsonify(days=[since(i) for i in range(days,0,-1)],stores=each_store(one,STORES))
+    if days not in (1,7,30):days=7
+    now,refresh=NOW(),bool(request.args.get("refresh"))
+    today=datetime.fromtimestamp(now,REPORT_ZONE).date()
+    dates=[str(today-timedelta(days=i)) for i in reversed(range(days))]
+    data=each_store(lambda s:sales_summary(s,now,refresh),STORES)
+    for r in data:
+        if "daily" in r:r["daily"]={k:v for k,v in r["daily"].items() if k in dates}
+    return jsonify(days=dates,zone=str(REPORT_ZONE),stores=data)
+
+@app.get("/api/listing-activity")
+@need(page="act")
+def listing_activity():
+    days=num(request.args.get("days",7))
+    name=request.args.get("store","")
+    args=[int(datetime.combine(datetime.fromtimestamp(NOW(),REPORT_ZONE).date()-timedelta(days=days-1),datetime.min.time(),REPORT_ZONE).timestamp()) if days else 0]
+    sql="""select j.owner,j.title,j.store,j.created,j.state,j.queue_id,a.variants
+           from creation_jobs j left join listing_audit a on j.id=a.id where j.created>=?"""
+    if name:
+        sql+=" and j.store=?"
+        args.append(name)
+    rows=q(sql+" order by j.created desc",args)
+    for r in rows:
+        r["placed"]=datetime.fromtimestamp(r["created"],REPORT_ZONE).strftime("%d %b %Y, %H:%M:%S %Z")
+    return jsonify(rows)
 
 @app.get("/api/store")
 @need(page=("analytics","dash"))
