@@ -42,22 +42,30 @@ app.config.update(MAX_CONTENT_LENGTH=4 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=Tr
                   SESSION_COOKIE_SECURE=bool(DB_URL), PERMANENT_SESSION_LIFETIME=12 * 3600)
 
 # ---------- database (Postgres on Vercel, SQLite on your own computer) ----------
+# Reuse a single connection during module initialisation on serverless cold starts.
+_setup_db=None
+if DB_URL:
+    import psycopg
+    from psycopg.rows import dict_row
+    _setup_db=psycopg.connect(DB_URL,row_factory=dict_row,autocommit=True)
+
 def q(sql, args=(), one=False, many=False):
     if DB_URL:
-        import psycopg; from psycopg.rows import dict_row
-        c, sql = psycopg.connect(DB_URL, row_factory=dict_row), sql.replace("?", "%s")
+        c, sql = _setup_db or psycopg.connect(DB_URL, row_factory=dict_row), sql.replace("?", "%s")
     else:
         c = sqlite3.connect(P("stock.db")); c.row_factory = sqlite3.Row
     try:
         cur = c.cursor()
         cur.executemany(sql, args) if many else cur.execute(sql, args)
         rows = [dict(r) for r in cur.fetchall()] if cur.description else []
-        c.commit()
+        if c is not _setup_db: c.commit()
         return (rows[0] if rows else None) if one else rows
-    finally: c.close()
+    finally:
+        if c is not _setup_db: c.close()
 
 ID = "bigserial" if DB_URL else "integer"
-for ddl in [
+schema = [
+    "create table if not exists listing_opc(store text,sku text,opc text,primary key(store,sku))",
     "create table if not exists users(username text primary key, email text unique, hash text not null, role text not null, active integer default 1, created text)",
     f"create table if not exists activity(id {ID} primary key, ts text, \"user\" text, store text, sku text, old_stock integer, new_stock integer, action text, status text, note text)",
     "create index if not exists a_ts on activity(ts)",
@@ -78,7 +86,12 @@ for ddl in [
     "create table if not exists throttle(k text, ts bigint)",
     "create index if not exists t_k on throttle(k)",
     "create table if not exists otp(email text primary key, code_hash text, exp bigint, tries integer, tok_hash text, tok_exp bigint)",
-]: q(ddl)
+]
+if DB_URL:
+    with _setup_db.pipeline():
+        for ddl in schema: _setup_db.execute(ddl)
+else:
+    for ddl in schema: q(ddl)
 
 SEED = """FTS25|25cm Plain Fitted Sheet|Bedding|Fitted Sheets
 FTS30|30cm Fitted Sheet|Bedding|Fitted Sheets
@@ -632,6 +645,9 @@ def register_publishing(app, q, need, stores, auth, api):
 
 
 advance_listings = register_publishing(app, q, need, NAMES, auth, API)
+if _setup_db is not None:
+    _setup_db.close()
+    _setup_db=None
 
 
 def num(v):
@@ -646,7 +662,91 @@ def view(r):
     return {"sku": str(r.get("sku") or "").strip(), "stock": num(r.get("stock")), "image": img if isinstance(img, str) and img.startswith("http") else "",
             "name": str(r.get("name") or r.get("product_name") or r.get("title") or r.get("product title") or r.get("product name") or r.get("listing title") or "")[:200], "group": r.get("group_sku") or ""}
 
+def opc_of(row):
+    return str(row.get("opc") or row.get("product_encoded_id") or "").strip().upper()
+
+
+@app.post("/api/products/find")
+@need(admin=True)
+def find_listings():
+    body=request.get_json()
+    store=NAMES.get(body.get("store"))
+    term=str(body.get("term") or "").strip()
+    if not store or not term or len(term)>150:
+        return jsonify(error="Select a store and enter an OPC, SKU or product keyword."),400
+    if body.get("live"):
+        try:
+            data=call("GET","/listings",headers=auth(store),store=store,
+                      params={"site_id":SITE,"filter[opc]":term.upper(),"limit":100})
+            rows=[dict(view(r),opc=opc_of(r)) for r in data["results"] if opc_of(r)==term.upper()]
+            return jsonify(rows=rows,more=len(rows)==100)
+        except Exception:
+            return jsonify(error="Could not check OnBuy. Check your connection and retry."),502
+    match="%"+term.lower().replace("!","!!").replace("%","!%").replace("_","!_")+"%"
+    rows=q("""select l.sku,l.name,l.stock,l.image,coalesce(o.opc,'') opc
+              from listing l left join listing_opc o on l.store=o.store and l.sku=o.sku
+              where l.store=? and (lower(l.sku) like ? escape '!' or lower(l.name) like ? escape '!'
+              or lower(o.opc) like ? escape '!' or l.norm like ? escape '!')
+              order by case when lower(l.sku)=? or lower(o.opc)=? then 0 else 1 end,l.sku limit 101""",
+           (store["name"],match,match,match,match,term.lower(),term.lower()))
+    return jsonify(rows=rows[:100],more=len(rows)>100)
+
+
+@app.post("/api/products/delete")
+@need(admin=True)
+def delete_listings():
+    body=request.get_json()
+    name=body.get("store")
+    store=NAMES.get(name)
+    items=body.get("items")
+    if (not store or body.get("confirm")!="DELETE "+name or not isinstance(items,list)
+        or not 1<=len(items)<=20 or any(not isinstance(x,dict) or not isinstance(x.get("sku"),str)
+        or not x["sku"].strip() or not x.get("opc") for x in items)):
+        return jsonify(error="Confirm the store and select 1–20 listings with an OPC."),400
+    selected={x["sku"]:x["opc"] for x in items}
+    if len(selected)!=len(items):
+        return jsonify(error="Duplicate selection."),400
+    try:
+        headers=auth(store)
+        check=call("GET","/listings",headers=headers,store=store,
+                   params={"site_id":SITE,"filter[sku]":list(selected),"limit":100})
+        live=check["results"]
+        if (check.get("error") or check.get("success") is False or len(live)!=len(items)
+            or {r["sku"]:opc_of(r) for r in live}!=selected):
+            return jsonify(error="Listings changed or could not be verified. Sync the store and search again. Nothing deleted."),409
+    except Exception:
+        return jsonify(error="Could not verify the selected listings. Nothing deleted."),502
+    try:
+        response=requests.request("DELETE",API+"/listings/by-sku",headers=headers,
+                    json={"site_id":SITE,"skus":list(selected)},timeout=(8,45),allow_redirects=False)
+        result=response.json() if 200<=response.status_code<300 else {}
+        statuses=result.get("results") if result.get("success") is True else {}
+        if not isinstance(statuses,dict):statuses={}
+    except Exception:
+        statuses={}
+    done,failed=[],{}
+    for sku in selected:
+        item=statuses.get(sku)
+        if not isinstance(item,dict):item={}
+        if item.get("status")=="ok" and not item.get("error"):
+            done.append(sku)
+        else:
+            failed[sku]=str(item.get("error") or "Unconfirmed. Check OnBuy before retrying.")[:200]
+    q("""insert into activity(ts,"user",store,sku,old_stock,new_stock,action,status,note)
+         values(?,?,?,?,?,?,'delete',?,?)""",
+      [(stamp(),g.user["username"],name,r["sku"],num(r.get("stock")),None,
+        "ok" if r["sku"] in done else "failed",failed.get(r["sku"],opc_of(r))) for r in live],many=True)
+    if done:
+        for table in ("listing","lparse","listing_opc"):
+            q(f"delete from {table} where store=? and sku=?",[(name,k) for k in done],many=True)
+    return jsonify(deleted=done,failed=failed)
+
+
 def put(store, rows, ver):
+    mappings=[(store,view(r)["sku"],opc_of(r)) for r in rows if view(r)["sku"] and opc_of(r)]
+    if mappings:
+        q("""insert into listing_opc values(?,?,?) on conflict(store,sku)
+             do update set opc=excluded.opc""",mappings,many=True)
     data = [(store, v["sku"], words(v["sku"]) + words(v["group"]), v["stock"], v["name"], v["image"], ver)
             for v in map(view, rows) if v["sku"]]
     q("""insert into listing values(?,?,?,?,?,?,?) on conflict(store, sku) do update set norm=excluded.norm,
@@ -1010,9 +1110,30 @@ def update():
 # ---------- analytics & reports ----------
 def since(days): return "" if days <= 0 else time.strftime("%Y-%m-%d", time.localtime(time.time() - (days - 1) * 86400))
 
+@app.get("/api/category-stats")
+@need(page=("dash","analytics"))
+def category_stats():
+    return jsonify(q("""select coalesce(c.main,'Uncategorised') main,count(*) n,
+        sum(case when l.stock=0 then 1 else 0 end) as out_count from listing l
+        left join lparse p on l.store=p.store and l.sku=p.sku and p.idx=0
+        left join catalog c on p.prod=c.code group by coalesce(c.main,'Uncategorised')"""))
+
 @app.get("/api/stats")
 @need(page=("dash", "analytics"))
 def stats():
+    if request.args.get("quick"):
+        today=time.strftime("%Y-%m-%d")
+        rows=q("""select t.*,i.loaded loaded_at from (
+            select store,count(*) total,sum(case when stock=0 then 1 else 0 end) out_now
+            from listing group by store) t left join storeinfo i on i.store=t.store""")
+        changes=q("""select store,action,count(distinct sku) n from activity
+            where ts>=? and status='ok' group by store,action""",(today,))
+        counts={(r["store"],r["action"]):r["n"] for r in changes}
+        by_store={r["store"]:r for r in rows}
+        return jsonify(stores=[dict(store=n,total=by_store.get(n,{}).get("total",0),
+            out_now=int(by_store.get(n,{}).get("out_now") or 0),loaded=n in by_store,
+            loaded_at=when(by_store.get(n,{}).get("loaded_at")),in_today=counts.get((n,"in"),0),
+            out_today=counts.get((n,"out"),0)) for n in NAMES])
     ensure_parsed()
     tot = {r["store"]: r for r in q("select store, count(*) total, sum(case when stock=0 then 1 else 0 end) out_now from listing group by store")}
     info = {r["store"]: r["loaded"] for r in q("select * from storeinfo")}
@@ -1192,7 +1313,21 @@ def performance():
     now,refresh=NOW(),bool(request.args.get("refresh"))
     today=datetime.fromtimestamp(now,REPORT_ZONE).date()
     dates=[str(today-timedelta(days=i)) for i in reversed(range(days))]
-    data=each_store(lambda s:sales_summary(s,now,refresh),STORES)
+    # Read the small daily aggregates for every store in one query.
+    prefix=f"totals-v1|{REPORT_ZONE}|"
+    keys={prefix+s["name"]:s["name"] for s in STORES}
+    hits={}
+    if keys and not refresh:
+        for r in q("select k,data,ts from ordcache where k in ("+",".join("?" for _ in keys)+")",list(keys)):
+            if r["ts"]>=now-120 and datetime.fromtimestamp(r["ts"],REPORT_ZONE).date()==today:
+                hits[keys[r["k"]]]=json.loads(r["data"])
+    missing=[s for s in STORES if s['name'] not in hits]
+    fresh=each_store(lambda s:sales_summary(s,now,refresh),missing) if missing else []
+    saved=[(prefix+r['store'],now,json.dumps(r)) for r in fresh if not r.get('error') and not r.get('dispatchError')]
+    if saved:
+        q("insert into ordcache values(?,?,?) on conflict(k) do update set ts=excluded.ts,data=excluded.data",saved,many=True)
+    hits.update({r['store']:r for r in fresh})
+    data=[hits[s["name"]] for s in STORES]
     for r in data:
         if "daily" in r:r["daily"]={k:v for k,v in r["daily"].items() if k in dates}
     return jsonify(days=dates,zone=str(REPORT_ZONE),stores=data)
