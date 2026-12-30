@@ -347,6 +347,7 @@ def register_publishing(app, q, need, stores, auth, api):
         state text, note text, queue_id text, offers text, next_check bigint, fingerprint text)""")
     q("""create unique index if not exists creation_active on creation_jobs(fingerprint)
           where state != 'rejected'""")
+    q("create table if not exists submission_detail(id text primary key, payload text, url text, removed integer default 0)")
     public = "id,store,title,created,state,note,queue_id,next_check"
 
     def get(job):
@@ -432,6 +433,7 @@ def register_publishing(app, q, need, stores, auth, api):
                 ),
                 409,
             )
+        q("insert into submission_detail(id,payload) values(?,?)",(job,json.dumps(payload)))
         try:
             for i in range(0, len(offers), 20):
                 skus = [o["sku"] for o in offers[i : i + 20]]
@@ -515,6 +517,9 @@ def register_publishing(app, q, need, stores, auth, api):
                     return save(job, "rejected", problem(result), queue)
                 if status != "success":
                     return save(job, "queued", "OnBuy queue status · " + status, queue, delay=60)
+                url=result.get("product_url","")
+                if re.match(r"^https://(?:www\.)?onbuy\.com/",url or ""):
+                    q("update submission_detail set url=? where id=?",(url,job))
                 if "variant_opcs" in result and len(result["variant_opcs"]) != len(offers):
                     return save(
                         job,
@@ -569,14 +574,34 @@ def register_publishing(app, q, need, stores, auth, api):
     @need(page="create")
     def jobs():
         where, args = ("", ()) if g.user["role"] == "admin" else ("where owner=?", (g.user["username"],))
+        where+=(" and " if where else " where ")+"id not in (select id from submission_detail where removed=1)"
         return jsonify(
             [
                 dict(r)
                 for r in q(
-                    f"select {public} from creation_jobs {where} order by created desc limit 100", args
+                    f"select {public} from creation_jobs {where} order by created desc", args
                 )
             ]
         )
+
+    @app.get("/api/create/jobs/<job>")
+    @need(page="create")
+    def detail(job):
+        r=q("""select j.owner, j.offers,d.payload,d.url from creation_jobs j left join submission_detail d on d.id=j.id
+            where j.id=? and coalesce(d.removed,0)=0""",(job,),one=True)
+        if not r or (g.user["role"]!="admin" and r["owner"]!=g.user["username"]):
+            return jsonify(error="Submission unavailable."),404
+        return jsonify(payload=json.loads(r["payload"] or "null"),offers=json.loads(r["offers"]),url=r["url"])
+
+    @app.post("/api/create/remove")
+    @need(admin=True)
+    def remove():
+        target=request.get_json().get("id")
+        if not target: return jsonify(error="Select a submission."),400
+        q("""insert into submission_detail(id,removed) select id,1 from creation_jobs
+          where (id=? or ?='all') and state not in ('sending','checking','queued','activating')
+          on conflict(id) do update set removed=1,payload=null,url=null""",(target,target))
+        return jsonify(ok=True)
 
     @app.post("/api/create/jobs/<job>")
     @need(page="create")
@@ -623,6 +648,28 @@ def finish(store, ver):
     q("insert into storeinfo values(?,?) on conflict(store) do update set loaded=excluded.loaded", (store, NOW()))
     reparse(store=store)
 
+def listing_page(s,head,pos,ver):
+    result=call("GET","/listings",store=s,headers=head,params={"site_id":SITE,"limit":100,"offset":pos,"sort[last_created]":"asc"})
+    rows=result.get("results")
+    meta=result.get("metadata") or {}
+    total=num(meta.get("total_rows"))
+    if (not isinstance(rows,list) or result.get("error") or result.get("success") is False
+        or num(meta.get("offset",pos))!=pos or any(not view(r)["sku"] for r in rows)):
+        raise ValueError("Invalid OnBuy page. Saved listings retained.")
+    if rows:
+        if len({view(r)["sku"] for r in rows})!=len(rows):
+            raise ValueError("Duplicate SKU in listing page. Check the store export.")
+        put(s["name"],rows,ver)
+    end=pos+len(rows)
+    done=not rows or total==end
+    if done or pos:
+        count=q("select count(*) n from listing where store=? and ver=?",(s["name"],ver),one=True)["n"]
+        if count!=end or (done and total is not None and total!=end) or (not end and total is None):
+            raise ValueError("Incomplete or repeated listing page. Refresh again. Older listings retained.")
+    if total is not None and end>total:
+        raise ValueError("Listing count changed. Restart the download.")
+    return end,done
+
 def when(t): return time.strftime("%d %b %H:%M", time.localtime(t)) if t else ""
 
 @app.post("/api/reload")   # downloads one chunk; the page keeps calling until done
@@ -634,9 +681,8 @@ def reload_():
     try:
         head = auth(s)
         while time.time() - t0 < float(os.environ.get("CHUNK_SECONDS", "20")):
-            page = call("GET", "/listings", store=s, headers=head, params={"site_id": SITE, "limit": 100, "offset": offset}).get("results", [])
-            if not page: done = True; break
-            put(s["name"], page, ver); offset += len(page)
+            offset,done = listing_page(s,head,offset,ver)
+            if done: break
     except Exception as e: return jsonify(error=str(e)), 502
     if done: finish(s["name"], ver)
     return jsonify(offset=offset, ver=ver, done=done)
@@ -652,9 +698,8 @@ def sync_store(s, budget):
              started=excluded.started, done=0""", (name, ver, ver))
     head, t0, done = auth(s), time.time(), False
     while time.time() - t0 < budget:
-        page = call("GET", "/listings", store=s, headers=head, params={"site_id": SITE, "limit": 100, "offset": pos}).get("results", [])
-        if not page: done = True; break
-        put(name, page, ver); pos += len(page)
+        pos,done = listing_page(s,head,pos,ver)
+        if done: break
         q("update sync set pos=? where store=?", (pos, name))
     if done: finish(name, ver); q("update sync set done=1 where store=?", (name,))
     return {"store": name, "listings": pos, "finished": done}
@@ -728,16 +773,14 @@ def search():
         if pq["size"]: sql += " and p.size=?"; args.append(pq["size"])
         if pq["keys"]:
             ph = ",".join("?" * len(pq["keys"])); sql += f" and (p.c1 in ({ph}) or p.c2 in ({ph}) or p.tok in ({ph}))"; args += pq["keys"] * 3
-        for r in q(sql + " group by l.store, l.sku, l.stock, l.name, l.image order by l.store, l.sku limit 3000", args):
+        for r in q(sql + " group by l.store, l.sku, l.stock, l.name, l.image order by l.store, l.sku", args):
             found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": r["idx"] > 0}
     if term.strip():
-        # when the system understood the search, a listing it reads as a different colour or size (Milo Neutral vs Milo) stays out
-        sql, args = "select l.store, l.sku, l.stock, l.name, l.image from listing l where replace(l.norm, ' ', '') like ?", ["%" + term + "%"]
-        if pq:
-            sql = ("select l.store, l.sku, l.stock, l.name, l.image from listing l left join lparse p on p.store=l.store and p.sku=l.sku and p.idx=0 "
-                   "where replace(l.norm, ' ', '') like ? and (p.status is null or p.status<>'ok' or p.prod not in (%s))" % ",".join("?" * len(pq["prods"]))); args += pq["prods"]
-        for r in q(sql + " order by l.store, l.sku limit 3000", args):
-            found[(r["store"], r["sku"])] = {**{k: r[k] for k in ("sku", "stock", "name", "image")}, "store": r["store"], "extra": False}
+        sql = """select store,sku,stock,name,image from listing where lower(sku)=?
+                 or replace(replace(norm,' ',''),'.','') like ? or lower(name) like ?"""
+        args=[raw.strip().lower(),"%"+term+"%","%"+" ".join(re.findall("[a-z0-9]+",raw.lower()))+"%"]
+        for r in q(sql + " order by store, sku", args):
+            found.setdefault((r["store"],r["sku"]),dict(r,extra=False))
     cn = {squash(r["canon"]): r["canon"] for r in q("select canon from words where kind='colour'")}
     keys, attrs = list(found), {}
     for i in range(0, len(keys), 400):   # size and colour of each result, so the page can narrow them down
@@ -878,8 +921,7 @@ def grid():
     lab = {"size": {}, "colour": {}}
     for k, v in cnt["size"].items(): lab["size"][k] = k
     for k, v in cnt["colour"].items(): lab["colour"][k] = names.get(k) or k.title()
-    # the more common sizes and colours are shown; you can add or remove any of them
-    show = {t: {k for k, v in cnt[t].items() if v >= 2} or set(cnt[t]) for t in cnt}
+    show = {t: set(cnt[t]) for t in cnt}
     gone = {t: [] for t in cnt}
     for o in opts:
         t, k = o["kind"], o["key"]; lab[t][k] = o["val"]
@@ -917,7 +959,11 @@ def catalog_import():
 @app.post("/api/update")
 @need(page="stock")
 def update():
-    b = request.get_json(); qty, picked = int(b["stock"]), b["picked"]
+    b = request.get_json(); qty, picked = b.get("stock"), b.get("picked")
+    if type(qty)!=int or not isinstance(picked,dict) or not picked or any(
+        name not in NAMES or not isinstance(ids,list) or not ids or not all(isinstance(k,str) and k.strip() for k in ids)
+        for name,ids in picked.items()):
+        return jsonify(error="Check quantity, stores and SKUs."),400
     if not 0 <= qty <= 100000: return jsonify(error="Bad quantity"), 400
     user, action, res_all = g.user["username"], "out" if qty == 0 else "in", []
     for name, skus in picked.items():
@@ -927,21 +973,29 @@ def update():
         for i in range(0, len(skus), 400):
             part = skus[i:i + 400]
             for r in q("select sku, stock from listing where store=? and sku in (%s)" % ",".join("?" * len(part)), [name] + part): old[r["sku"]] = r["stock"]
-        try:
-            head = auth(s)
-            for i in range(0, len(skus), 1000):
-                res = call("PUT", "/listings/by-sku", store=s, headers=head, json={
-                    "site_id": SITE, "listings": [{"sku": k, "stock": qty} for k in skus[i:i + 1000]]})
-                for x in res.get("results", []):
-                    if x.get("success") is False or x.get("error"): bad[x.get("sku")] = str(x.get("error") or x.get("message") or "rejected")[:200]
-        except Exception as e: err = str(e)[:200]
-        ok = [k for k in skus if not err and k not in bad]
+        ok=[]
+        for i in range(0,len(skus),500):
+            part=skus[i:i+500]
+            try:
+                if any(k not in old for k in part):
+                    raise ValueError("Unknown SKU. Refresh this store before retrying.")
+                res=call("PUT","/listings/by-sku",store=s,headers=auth(s),json={
+                    "site_id":SITE,"listings":[{"sku":k,"stock":qty} for k in part]})
+                rows={str(x.get("sku")):x for x in res.get("results") or []}
+                for k in part:
+                    x=rows.get(k,{})
+                    if (res.get("success") is False or res.get("error") or x.get("error")
+                        or x.get("success") is False or str(x.get("stock"))!=str(qty)):
+                        bad[k]=str(x.get("error") or res.get("error") or "Stock not confirmed")[:160]
+                    else: ok.append(k)
+            except Exception as e:
+                for k in part: bad[k]=str(e)[:160]
         q("update listing set stock=? where store=? and sku=?", [(qty, name, k) for k in ok], many=True)
         t = stamp()
         q("insert into activity(ts,\"user\",store,sku,old_stock,new_stock,action,status,note) values(?,?,?,?,?,?,?,?,?)",
           [(t, user, name, k, old.get(k), qty, action, "ok" if k in ok else "failed", err or bad.get(k, "")) for k in skus], many=True)
         res_all.append({"store": name, "sent": len(ok), "failed": len(skus) - len(ok),
-                        "note": (err or next(iter(bad.values()), "")) if len(ok) < len(skus) else ""})
+                        "note": (", ".join(k+" · "+bad[k] for k in list(bad)[:4])) if len(ok) < len(skus) else ""})
     return jsonify(res_all)
 
 # ---------- analytics & reports ----------
@@ -966,7 +1020,7 @@ def stats():
                    totals={k: sum(r[k] for r in out) for k in ("total", "out_now", "out_today", "in_today")})
 
 @app.get("/api/activity")
-@need(page=("act", "dash"))
+@need(page=("act", "dash","analytics"))
 def activity():
     store, args = request.args.get("store", ""), [since(int(request.args.get("days", 7)))]
     sql = 'select ts, "user" as user, store, sku, old_stock, new_stock, action, status, note from activity where ts>=?'
@@ -1014,13 +1068,20 @@ def norm_order(store, o):
 def fetch_orders(s, status=None, pages=5, since=None):
     head, out = auth(s), []
     for i in range(pages):
-        params = {"site_id": SITE, "limit": 100, "offset": i * 100, "sort[created]": "desc"}
-        if status: params["filter[status]"] = status
-        rows = call("GET", "/orders", store=s, headers=head, params=params).get("results", [])
+        params = {"site_id": SITE, "limit": 100, "offset": len(out), "sort[created]": "desc"}
+        params["filter[status]"] = status or "all"
+        result=call("GET", "/orders", store=s, headers=head, params=params)
+        rows=result["results"]
+        total=num((result.get("metadata") or {}).get("total_rows"))
         if not rows: break
         out += [norm_order(s["name"], o) for o in rows]
+        if total is not None and len(out)>=total: break
         if since and (ts(out[-1]["created"]) or since + 1) < since: break
-    return out
+    else:
+        if since and (total is None or len(out)<total): raise ValueError("Order range incomplete. Choose a shorter period.")
+    if since and total is not None and not rows and len(out)<total:
+        raise ValueError("Order download stopped early. Refresh the dashboard.")
+    return list({o["id"]:o for o in out}.values())
 
 def cached(key, fn, ttl=180, refresh=False):
     r = q("select ts, data from ordcache where k=?", (key,), one=True)
@@ -1036,7 +1097,7 @@ def order_list(s, tab, refresh):
         L = cached(n + "|awaiting", lambda: fetch_orders(s, "awaiting_dispatch", 5), refresh=refresh)
         return [o for o in L if (ts(o["created"]) or cut + 1) < cut] if tab == "priority" else L   # priority = waiting more than a day
     if tab == "last24":
-        return [o for o in cached(n + "|recent", lambda: fetch_orders(s, None, 5, since=cut), refresh=refresh) if (ts(o["created"]) or 0) >= cut]
+        return [o for o in cached(n + "|recent-all", lambda: fetch_orders(s, None, 50, since=cut), refresh=refresh) if (ts(o["created"]) or 0) >= cut]
     return cached(n + "|" + tab, lambda: fetch_orders(s, STATUS[tab], 1), refresh=refresh)
 
 @app.get("/api/orders")
@@ -1055,11 +1116,37 @@ def orders_summary():
     def one(s):
         aw, pr, rc = order_list(s, "awaiting", refresh), order_list(s, "priority", False), order_list(s, "last24", refresh)
         money = lambda o: float(re.sub(r"[^0-9.]", "", o["total"]) or 0) if o["total"] else 0
-        return {"awaiting": len(aw), "priority": len(pr), "last24": len(rc), "revenue24": round(sum(money(o) for o in rc), 2)}
+        return {"awaiting": len(aw), "priority": len(pr), "last24": len(rc), "revenue24": round(sum(sale_value(o) for o in rc), 2)}
     return jsonify(each_store(one, STORES))
 
+def sale_value(o):
+    return float(re.sub(r"[^0-9.-]","",o["total"]) or 0) if not re.search("cancel|^refunded",o["status"],re.I) else 0
+
+@app.get("/api/performance")
+@need(page=("dash","analytics"))
+def performance():
+    days=num(request.args.get("days"))
+    if days not in (1,7,30): days=7
+    start=since(days)
+    cut=ts(start)
+    def one(s):
+        def calculate():
+            orders=fetch_orders(s,None,50,cut)
+            daily={}
+            for o in orders:
+                if (ts(o["created"]) or 0)<cut: continue
+                key=time.strftime("%Y-%m-%d",time.localtime(ts(o["created"])))
+                d=daily.setdefault(key,dict(orders=0,sales=0,waiting=0))
+                d["orders"]+=1
+                d["waiting"]+=int(o["status"].lower().replace(" ","_")=="awaiting_dispatch")
+                d["sales"]+=round(sale_value(o)*100)
+            return dict(daily=daily)
+        return cached("sales|"+s["name"]+"|"+start,calculate,180,refresh)
+    refresh=bool(request.args.get("refresh"))
+    return jsonify(days=[since(i) for i in range(days,0,-1)],stores=each_store(one,STORES))
+
 @app.get("/api/store")
-@need(page="analytics")
+@need(page=("analytics","dash"))
 def store_detail():
     n = request.args.get("name", "")
     if n not in NAMES: return jsonify(error="Unknown store"), 404
@@ -1113,9 +1200,24 @@ def studio_asset(name):
 @builder_access
 def studio():
     user = getattr(g,"user",None)
-    return render_template_string(ui_page.STUDIO_HTML, user=user["username"] if user else "", stores=list(NAMES),
+    return render_template_string(ui_page.STUDIO_HTML, admin=bool(user and user["role"]=="admin"), user=user["username"] if user else "", stores=list(NAMES),
                            back=next((p for p in allowed(user) if p != "create"), "") if user else "")
 
+
+@app.get("/api/create/categories")
+@need(page="create")
+def categories():
+    term=request.args.get("q","").strip()[:120]
+    if not term or not STORES: return jsonify([])
+    for store in STORES:
+        try:
+            params={"site_id":SITE,"limit":100,"filter[can_list_in]":1,
+                "filter[category_id]" if term.isdigit() else "filter[name]":term}
+            rows=call("GET","/categories",headers=auth(store),store=store,params=params)["results"]
+            return jsonify([dict(id=str(r["category_id"]),name=r["name"],tree=r.get("category_tree",""))
+                            for r in rows if str(r.get("can_list_in")).lower() in ("1","true") and str(r["category_id"]).isdigit()])
+        except Exception: continue
+    return jsonify(error="Category lookup failed. Enter the ID manually or check store credentials."),502
 
 @app.post("/api/create/preview")
 @builder_access

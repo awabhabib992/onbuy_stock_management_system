@@ -1,6 +1,6 @@
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stock Control</title>
-<style>
+<title>OnCommerce Manager</title>
+<link rel="icon" href="/studio-assets/mark.svg"><style>
 :root{--bg:#fff;--card:#fff;--side:#fff;--ink:#0b0b0c;--mute:#6b7280;--line:#e8e8ec;--blue:#0b63c9;--blue2:#eef4fd;--green:#12805c;--green2:#e3f6ee;--red:#c43d2e;--red2:#fdeceb;--amber:#b7791f;--g1:#12805c;--g2:#0b63c9}
 :root[data-theme=dark]{color-scheme:dark;--bg:#000;--card:#0b0b0b;--side:#000;--ink:#f4f4f5;--mute:#9a9aa3;--line:#222226;--blue:#5aa2f0;--blue2:#10233a;--green:#4fc79b;--green2:#0f2a20;--red:#f0897d;--red2:#2e1512;--amber:#e0b050;--g1:#4fc79b;--g2:#5aa2f0}
 :root[data-theme=aurora]{color-scheme:dark;--bg:#0c0714;--card:#150d24;--side:#0f0919;--ink:#f3eefc;--mute:#a79cc2;--line:#2a1d44;--blue:#a78bfa;--blue2:#241743;--green:#5eead4;--green2:#10302d;--red:#fb7185;--red2:#3a1620;--amber:#fbbf24;--g1:#a78bfa;--g2:#5eead4}
@@ -41,7 +41,7 @@ main>div>*{animation:up .55s cubic-bezier(.2,.8,.2,1) both}main>div>*:nth-child(
 .card,.kpi,.pc{transition:transform .2s,box-shadow .25s,border-color .2s}.card:hover,.kpi:hover{box-shadow:0 12px 34px rgba(11,99,201,.13)}.kpi:hover{transform:translateY(-3px)}
 .bar i{animation:grow 1.2s cubic-bezier(.2,.8,.2,1)}.btn{transition:transform .15s,filter .15s,box-shadow .2s}.btn:hover{transform:translateY(-1px);filter:brightness(1.08);box-shadow:0 6px 16px rgba(11,99,201,.25)}.btn:active{transform:none}
 nav a{transition:background .15s,transform .15s}nav a:hover{transform:translateX(3px)}.item{transition:background .15s}.item:hover{background:var(--blue2)}tr:hover td{background:var(--blue2)}
-.who::after{content:"© Stock Control. All rights reserved.";display:block;margin-top:10px;font-size:12px;color:var(--mute)}
+.who::after{content:"© OnCommerce Manager. All rights reserved.";display:block;margin-top:10px;font-size:12px;color:var(--mute)}
 .login.split{padding:0;place-items:stretch;grid-template-columns:1.1fr 1fr}.hero{position:relative;overflow:hidden;color:#fff;padding:70px;display:flex;flex-direction:column;justify-content:center;background:linear-gradient(135deg,#4f46e5,#0b63c9 55%,#12b886)}
 .hero h1{background:none;-webkit-text-fill-color:#fff;color:#fff;font-size:42px;line-height:1.15;max-width:520px;position:relative}.hero p{max-width:460px;opacity:.9;position:relative;font-size:17px}.hero li{margin:8px 0;opacity:.95;position:relative}
 .orb{position:absolute;border-radius:50%;filter:blur(50px);opacity:.45;animation:float 10s ease-in-out infinite}.formside{display:grid;place-items:center;padding:30px}.formside .card{animation:up .6s both}
@@ -73,6 +73,69 @@ textarea{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radi
 .shell>main{min-width:0}.scroll{max-width:100%}
 @media(max-width:900px){.split{grid-template-columns:1fr}.hero{display:none}}.login{min-height:100vh;display:grid;place-items:center;padding:20px}.login .card{width:380px;max-width:100%}.login input{width:100%;margin-bottom:12px}
 @media(max-width:820px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:20px 14px}}
+@font-face{font-family:Inter;src:url(/studio-assets/inter.woff2) format('woff2');font-display:swap}
+:root[data-theme=light],:root:not([data-theme]){--bg:#f6f7fb;--line:#e4e6ef;--ink:#191b32;--mute:#697188;--blue:#6844e9;--blue2:#f1edff;--green:#10815d;--red:#c13c50}
+body{font:14px/1.55 Inter,system-ui,sans-serif;letter-spacing:-.015em}
+.shell{grid-template-columns:236px minmax(0,1fr)}
+.shell>aside{padding:28px 16px 20px;overflow:auto}
+.brand{line-height:1.2;letter-spacing:-.04em;font-size:18px;gap:10px}
+.brand span{margin-top:3px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:620;color:var(--blue)}
+.navLabel{margin:19px 12px 13px;color:var(--mute);font-size:11px;font-weight:660;letter-spacing:.12em;text-transform:uppercase}
+nav a{font-weight:530;padding:12px;transition:.2s;margin-bottom:5px}
+nav a[data-k=create]{background:#6844e9;color:white;margin:18px 0;box-shadow:0 4px 10px #6844e925}
+nav a:hover{transform:translateX(2px)}
+main{padding:34px 3.1%;max-width:1530px;margin:auto;margin-top:0;min-width:0}
+main>*{animation:up .25s both}h1{background:none;color:var(--ink);letter-spacing:-.045em;font-weight:710;line-height:1.35;margin-bottom:5px}h2{letter-spacing:-.03em;font-weight:660}
+.mute,small,.hintLine{font-size:13px;color:var(--mute)}
+.card,.pc,.kpi{border-radius:16px;border:1px solid var(--line);box-shadow:0 2px 6px #1c185006;background:var(--card);min-width:0}
+.card{padding:22px;margin-bottom:20px}
+.btn,select,input,.chip{border-radius:9px;font-size:14px;max-width:100%;min-width:0}
+.btn{transition:.18s;font-weight:570}.btn:hover{filter:brightness(.95);transform:translateY(-1px)}
+.btn.ghost{background:var(--card);border:1px solid var(--line);color:var(--ink)}
+.btn.ghost:hover{color:var(--blue);border-color:var(--blue)}
+.btn:focus-visible,input:focus,select:focus{outline:3px solid var(--blue2);border-color:var(--blue)}
+.seg{background:var(--bg);padding:3px;gap:3px}.seg button{border-radius:7px;font-size:13px;font-weight:570}
+.seg button.on{background:var(--card);box-shadow:0 1px 5px #18103819;color:var(--blue)}
+th{font-weight:600;font-size:11px;white-space:nowrap}td{font-size:13px;padding:14px 9px}tr:last-child td{border:0}
+.clickRow{cursor:pointer}.clickRow:hover{background:var(--blue2)}
+.metrics,.graphs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.metric{padding:18px}.metric .row{font-size:13px;font-weight:560;gap:9px}
+.metricIcon{display:grid;place-items:center;width:34px;height:34px;color:var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.metric strong,.wheel strong{display:block;font-size:clamp(21px,2vw,32px);letter-spacing:-.055em;margin:12px 0 2px;overflow-wrap:anywhere}
+.metric small,.hintLine{font-size:12px}
+.graphs{grid-template-columns:minmax(0,2fr) minmax(265px,1fr)}
+.graphs .chart{margin:25px 0 10px;max-width:none}.graphs .row h2{margin:0;min-width:120px}
+.wheel{display:grid;place-items:center;width:143px;height:143px;margin:15px auto;border-radius:50%;background:conic-gradient(#714aeb var(--pct),var(--line) 0)}
+.wheel>div{display:grid;align-content:center;text-align:center;background:var(--card);border-radius:50%;width:118px;height:118px}
+.wheel strong{margin:0}.lineStat{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0}
+.mono{overflow-wrap:anywhere}.grow{min-width:min(180px,100%)}
+.entry{min-height:100dvh;padding:22px;display:grid;grid-template-columns:1fr 1.12fr;background:var(--card)}
+.formPanel{display:flex;flex-direction:column;padding:26px 9%;align-items:center;justify-content:space-between;gap:32px}
+.formPanel>.brand{align-self:flex-start;padding:0}
+.formPanel .card{padding:0;width:min(390px,100%);background:none;border:0;box-shadow:none}
+.formPanel .card>.brand{display:none}.formPanel h2{font-size:34px;letter-spacing:-.055em;margin:0}
+.formPanel p{margin:4px 0 26px;font-size:14px}
+.formPanel label{display:block;font-weight:570;margin:18px 0 0}
+.formPanel input{width:100%;padding:14px;border:1px solid var(--line);margin:7px 0;background:var(--bg)}
+.formPanel .pw{display:block;margin:0}.formPanel .pw input{padding-right:45px}
+.formPanel .btn{padding:14px;box-shadow:0 5px 14px #6944e923}.formPanel a{color:var(--blue);font-weight:560;text-decoration:none}
+.formPanel .btn+p{text-align:center;margin-top:12px}.credit{color:var(--mute);font-size:13px;letter-spacing:.01em}
+.scene{isolation:isolate;border-radius:28px;background:radial-gradient(circle at 45% 34%,#ae93ff 0,#8361f3 36%,#5931cf 72%,#3d2299);color:white;display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative;overflow:hidden;text-align:center;padding:42px 20px}
+.scene:before{content:'';position:absolute;inset:0;background-image:radial-gradient(#ffffff50 1px, transparent 1.3px);background-size:24px 24px;mask-image:linear-gradient(black,transparent 85%);z-index:-1}
+.scene img{width:100%;max-width:690px;filter:drop-shadow(0 22px 30px #37178f66);animation:drift 6s ease-in-out infinite}
+.orbit{position:absolute;width:74%;aspect-ratio:1;top:39%;transform:translateY(-50%);border:1px solid #fff3;border-radius:50%;box-shadow:0 0 0 65px #ffffff0a,0 0 0 137px #ffffff09;z-index:-1}
+.scene h1{font-size:clamp(38px,4.1vw,70px);line-height:1.08;color:white;margin:12px 0}
+.scene p{color:#e6dfff;font-size:16px}
+.tile{position:absolute;padding:12px 16px;background:#ffffffed;color:#422698;border-radius:14px;box-shadow:0 10px 35px #331c9029;font-weight:600;display:flex;align-items:center;gap:9px}
+.t1{top:23%;left:9%;transform:rotate(-8deg)}.t2{right:10%;top:19%;transform:rotate(9deg)}.t3{right:6%;top:52%;transform:rotate(-5deg)}
+@keyframes drift{50%{transform:translateY(-7px)}}
+@media(max-width:1170px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:18px}.metric{margin:0}.graphs{grid-template-columns:minmax(0,1.6fr) minmax(220px,1fr)}}
+@media(max-width:900px){.shell{display:block}.shell>aside{height:auto;position:static;display:grid;grid-template-columns:1fr auto;padding:16px;border:0;border-bottom:1px solid var(--line);overflow:visible}.shell .brand{padding:0}.who{margin:0;padding:0;border:0;display:flex;gap:10px;align-items:center}.who .grow,.navLabel{display:none}nav{grid-column:1/-1;grid-row:2;display:flex;overflow:auto;margin-top:15px;gap:6px}nav a,nav a[data-k=create]{flex:none;margin:0;padding:9px 12px;gap:7px;font-size:13px}main{padding:20px 16px}.scene{display:none}.entry{display:block;padding:0}.formPanel{min-height:100dvh;padding:32px 7%;background:radial-gradient(ellipse at top right,var(--blue2),transparent 55%)}}
+@media(max-width:680px){.graphs,.kpis,.pgrid{display:block}.pc,.kpi{margin-bottom:12px}.card{padding:16px}.metric{padding:12px}.metric .row{gap:5px;font-size:12px}.metricIcon{width:26px;height:26px}.metricIcon svg.i{width:15px}.metrics{gap:10px}.metric small{font-size:11px}.graphs .chart{margin-top:18px}.top{align-items:start}.bulk{position:static}.row input.grow{width:100%;flex-basis:100%}.store-card .item{flex-wrap:wrap}input,select{font-size:16px}.scroll{max-width:100%}.card .seg{max-width:100%;overflow:auto}.card .grow{min-width:min(140px,100%)}.drw{max-width:100vw}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.who .grow{min-width:80px}.who a{white-space:nowrap;text-decoration:none;color:var(--blue)}
+@media(max-width:900px){.who::after{display:none}.shell>aside{grid-template-columns:minmax(0,1fr) auto}.shell nav{flex-wrap:wrap}.shell nav a,.shell nav a[data-k=create]{font-size:12px;padding:7px 9px}.shell nav svg.i{width:15px;height:15px}.shell .brand{font-size:16px}.shell .brand img{width:34px}.who{font-size:12px}}
+@media(max-width:600px){.top>.row select{font-size:13px;padding:9px 6px}.top>.row{gap:6px}.top>.row .btn{padding:9px;font-size:13px}.graphs .ct{font-size:18px}.graphs .chart{overflow:visible}.shell nav{gap:4px}}
 </style><div id=app></div>
 <script>
 const $=s=>document.querySelector(s);
@@ -137,7 +200,7 @@ function chartCard(s,cat){
     seg.replaceChildren(...d.types.map(t=>h('button',{class:t===ty?'on':'',onclick:()=>{ty=t;draw()}},{bar:'Bars',column:'Columns',donut:'Donut'}[t])));
     body.replaceChildren(d.items.some(i=>i.v>0)||d.unit?(ty==='donut'?donut(d.items):ty==='column'?column(d.items,d.unit):hbars(d.items,d.unit)):h('p',{class:'mute'},'Nothing to show for this chart yet.'))};
   sel.onchange=()=>{ds=sel.value;draw()};draw();
-  return h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{class:'grow',style:'margin:0'},'Charts'),sel,seg),body)}
+  return h('div',{class:'card'},h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{class:'grow',style:'margin:0'},'Inventory breakdown'),sel,seg),body)}
 let me=null;
 async function api(u,b){const r=await fetch(u,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.error==='login'&&me){me=null;boot();throw Error('Please sign in again')}if(!r.ok)throw Error(j.error||('Error '+r.status));return j}
@@ -153,7 +216,7 @@ let timer;
 function loginView(setup){
   clearInterval(timer);
   const box=h('div',{class:'card'}),msg=h('p',{class:'err'});
-  const brand=h('div',{class:'brand'},h('div',{class:'logo'},ic(ICONS.stock)),h('div',{},h('b',{},'Stock Control'),h('span',{},'OnBuy multi-store')));
+  const brand=identity();
   const render=(...k)=>{clearInterval(timer);msg.textContent='';box.replaceChildren(brand,...k.filter(Boolean))};
   const inp=(ph,type='text',ac)=>{if(type!=='password')return h('input',{placeholder:ph,type,autocomplete:ac});
     const i=h('input',{placeholder:ph,type,autocomplete:ac}),b=h('button',{type:'button',title:'Show or hide password','aria-label':'Show or hide password'},ic(EYE)),w=h('div',{class:'pw'},i,b);
@@ -164,7 +227,7 @@ function loginView(setup){
   function signin(note){
     const u=inp('Username','text','username'),p=inp('Password','password','current-password');
     const go=btn('Sign in',async()=>{await api('/api/login',{username:u.value,password:p.value});boot()});p.onkeydown=e=>{if(e.key==='Enter')go.click()};
-    render(h('h2',{},'Sign in'),note?h('p',{style:'color:var(--green)'},note):null,u,p,msg,go,h('p',{},link('Forgot password?',forgot)));u.focus()}
+    render(h('h2',{},'Welcome back'),h('p',{class:'mute'},'Sign in to your OnCommerce workspace.'),note?h('p',{style:'color:var(--green)'},note):null,h('label',{},'Username',u),h('label',{},'Password',p),msg,go,h('p',{},link('Forgot password?',forgot)));u.focus()}
   function first(){
     const u=inp('Username','text','username'),e=inp('Email address','email','email'),p=inp('Choose a password (8+ characters)','password','new-password'),k=inp('Setup key (from your hosting settings)','password');
     render(h('h2',{},'Create the first admin account'),u,e,p,k,h('p',{class:'mute'},'Running on your own computer? Leave the setup key empty.'),msg,
@@ -183,20 +246,24 @@ function loginView(setup){
   function newpw(email,token){
     const a=inp('New password (8+ characters)','password','new-password'),b=inp('Repeat the new password','password','new-password');
     render(h('h2',{},'Choose a new password'),a,b,msg,btn('Save password',async()=>{if(a.value!==b.value)throw Error('The passwords do not match');await api('/api/reset',{email,token,password:a.value});signin('Password changed. Please sign in.')}))}
-  $('#app').replaceChildren(h('div',{class:'login split aur'},h('div',{class:'blob b1'}),h('div',{class:'blob b2'}),h('div',{class:'blob b3'}),
-    h('div',{class:'hero'},h('div',{class:'pill'},'● Live across all your stores'),h('h1',{},'Stock. Orders.',h('br'),'Insight.'),h('p',{},'One calm workspace for every OnBuy store. Search any product, change stock everywhere in one click, and see what sells.'),
-      h('div',{class:'floaters'},...[['Shaggy Rug','92% in stock','#12b886'],['Pillowcases','Running low','#f59f00'],['Today','Orders flowing in','#a78bfa']].map(([a,b,c],i)=>h('div',{class:'fl',style:`--c:${c};animation-delay:${-i*2}s`},h('b',{},a),h('span',{},b))))),
-    h('div',{class:'formside'},box)),themeBtn('tl'));setup?first():signin()}
+  $('#app').replaceChildren(h('div',{class:'entry'},h('section',{class:'formPanel'},identity(),box,h('div',{class:'credit'},'Made by Awab')),
+  h('section',{class:'scene'},h('div',{class:'orbit'}),h('img',{src:'/studio-assets/package.svg',alt:''}),h('div',{class:'tile t1'},ic(ICONS.ord),'Orders'),h('div',{class:'tile t2'},ic(ICONS.ana),'Sales'),h('div',{class:'tile t3'},ic(ICONS.stock),'Inventory'),h('h1',{},'All your stores.',h('br'),'One workspace.'),h('p',{},'Listings, orders and stock across OnBuy UK.'))));
+  setup?first():signin()}
+function identity(){return h('div',{class:'brand'},h('img',{src:'/studio-assets/mark.svg',width:40,alt:''}),h('div',{},h('b',{},'OnCommerce'),h('span',{},'Manager')))}
+ICONS.tag='<path d="M3 3h9l10 10-9 9L3 12z"/><circle cx="8" cy="8" r="1"/>';
 const ADMIN=['stores','users'];
-const VIEWS={dash:['Dashboard','dash',dash],analytics:['Analytics','ana',analyticsView],orders:['Orders','ord',ordersView],prod:['Products','prod',prodView],stock:['Stock update','stock',stockView],create:['Create listing','add',createView],act:['Activity','act',actView],rep:['Reports','rep',repView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
+const VIEWS={dash:['Dashboard','dash',dash],analytics:['Analytics','ana',dash],orders:['Orders','ord',ordersView],prod:['Products','prod',()=>manager(false)],stock:['Stock update','stock',()=>manager(true)],create:['Create listing','add',createView],act:['Activity','act',actView],rep:['Reports','rep',repView],stores:['Stores','stock',storesView],users:['Users','users',usersView]};
 function shell(){
-  const nav=h('nav',{});for(const[k,[t,i]]of Object.entries(VIEWS)){if(!me.pages.includes(k))continue;nav.append(h('a',{'data-k':k,onclick:()=>go(k)},ic(ICONS[i]),t))}
-  $('#app').replaceChildren(h('div',{class:'shell'},h('aside',{},h('div',{class:'brand'},h('div',{class:'logo'},ic(ICONS.stock)),h('div',{},h('b',{},'Stock Control'),h('span',{},'OnBuy · '+me.stores.length+' stores'))),nav,
+  const nav=h('nav',{});for(const[k,[t,i]]of Object.entries(VIEWS)){if(!me.pages.includes(k)||k==='analytics'&&me.pages.includes('dash')||k==='stock'&&me.pages.includes('prod'))continue;nav.append(h('a',{'data-k':k,onclick:()=>go(k)},ic(ICONS[i]),['prod','stock'].includes(k)?'Product Manager':k==='analytics'?'Dashboard':t))}
+  if(me.pages.includes('create'))nav.querySelector('[data-k=create]').after(h('a',{href:'/listing#submissions'},ic(ICONS.ord),'Submissions'));
+  $('#app').replaceChildren(h('div',{class:'shell'},h('aside',{},identity(),h('div',{class:'navLabel'},'Workspace'),nav,
     h('div',{class:'who'},h('div',{class:'row'},h('div',{class:'grow',style:'cursor:pointer',title:'Your profile and page access',onclick:profile},h('b',{},me.user),h('span',{},me.role)),themeBtn()),h('a',{href:'#',onclick:async e=>{e.preventDefault();await api('/api/logout',{});me=null;boot()}},'Sign out'))),h('main',{id:'main'})))}
-async function go(k){if(!VIEWS[k]||!me.pages.includes(k))k=me.pages[0]||'dash';location.hash=k;
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.k===k));
+async function go(k){if(k==='dash'&&!me.pages.includes(k)&&me.pages.includes('analytics'))k='analytics';
+  if(k==='prod'&&!me.pages.includes(k)&&me.pages.includes('stock'))k='stock';
+  if(!VIEWS[k]||!me.pages.includes(k))k=me.pages.find(x=>x!=='create')||me.pages[0]||'dash';location.hash=k;
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.k===k||k==='stock'&&a.dataset.k==='prod'||k==='analytics'&&a.dataset.k==='dash'));
   const m=$('#main');m.replaceChildren(h('p',{class:'mute'},'Loading…'));
-  try{m.replaceChildren(await VIEWS[k][2]());setTimeout(()=>scrollTo(0,store('scroll:'+k)||0),300)}catch(e){m.replaceChildren(h('p',{class:'err'},e.message))}}
+  try{const view=await VIEWS[k][2]();if(location.hash!=='#'+k)return;m.replaceChildren(view);setTimeout(()=>scrollTo(0,store('scroll:'+k)||0),300)}catch(e){m.replaceChildren(h('p',{class:'err'},e.message))}}
 
 const countUp=(e,v)=>{v=Number(v)||0;const t0=performance.now();const f=t=>{const k=Math.min((t-t0)/900,1);e.textContent=fmt(Math.round(v*(1-Math.pow(1-k,3))));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)};
 const kpi=(l,v,c)=>{const b=h('b',{},'0');countUp(b,v);return h('div',{class:'kpi',style:'--c:'+c},h('small',{},l),b)};
@@ -205,28 +272,78 @@ const actTable=rows=>h('div',{class:'scroll'},h('table',{},h('tr',{},...['Time',
   h('td',{},h('span',{class:'badge '+r.action},r.action==='out'?'Stock out':'Stock in')),h('td',{},h('span',{class:'badge '+(r.status==='ok'?'in':'failed'),title:r.note||''},r.status==='ok'?'Done':'Failed')))),
   rows.length?null:h('tr',{},h('td',{colspan:8,class:'mute'},'No activity yet'))));
 
+const pounds=n=>(n/100).toLocaleString('en-GB',{style:'currency',currency:'GBP'});
+function trend(days,values,currency){
+ const max=Math.max(1,...values),step=Math.ceil(max/4),w=600,H=178,
+ x=i=>58+(days.length===1?260:i*514/(days.length-1)),y=v=>H+10-v/(step*4)*H,
+ label=n=>currency?'£'+(n/100).toLocaleString('en-GB',{maximumFractionDigits:2}):fmt(n),
+ path=values.map((v,i)=>(i?'L':'M')+x(i)+' '+y(v)).join(' ');
+ const svg=sv('svg',{viewBox:'0 0 600 226',class:'chart',role:'img','aria-label':currency?'Daily sales':'Daily orders'},
+ sv('defs',{},sv('linearGradient',{id:'fade',x1:0,x2:0,y1:0,y2:1},sv('stop',{offset:'0%','stop-color':'#8762ff','stop-opacity':.32}),sv('stop',{offset:'100%','stop-color':'#8762ff','stop-opacity':.02}))),
+ ...[0,1,2,3,4].flatMap(i=>[sv('line',{x1:58,x2:572,y1:y(i*step),y2:y(i*step),stroke:'var(--line)','stroke-dasharray':'4 4'}),sv('text',{x:0,y:y(i*step)+4,class:'ct'},label(i*step))]),
+ sv('path',{d:path+'L'+x(days.length-1)+' 188L'+x(0)+' 188Z',fill:'url(#fade)'}),
+ sv('path',{d:path,stroke:'var(--blue)','stroke-width':3,fill:'none','stroke-linejoin':'round'}));
+ const hover=h('div',{class:'hintLine'},'Daily totals · '+days[0]+' – '+days.at(-1));
+ days.forEach((day,i)=>{
+   const date=new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+   if(days.length<=7||i%5===0||i===days.length-1)svg.append(sv('text',{x:x(i),y:215,'text-anchor':'middle',class:'ct'},date));
+   const dot=sv('circle',{cx:x(i),cy:y(values[i]),r:4,stroke:'var(--blue)','stroke-width':2,fill:'white'});
+   const zone=sv('rect',{x:x(i)-Math.min(40,253/(days.length-1)),y:0,width:Math.min(80,510/(days.length-1)),height:195,fill:'transparent',tabindex:0,'aria-label':date+' '+label(values[i])});
+   zone.onfocus=zone.onpointerenter=zone.onclick=()=>{hover.textContent=date+' · '+label(values[i]);dot.setAttribute('r',6)};
+   zone.onpointerleave=()=>dot.setAttribute('r',4);
+   svg.append(dot,zone)
+ });
+ return h('div',{},svg,hover)
+}
 async function dash(){
-  const[s,a,cat]=await Promise.all([api('/api/stats'),api('/api/activity?days=1&limit=10'),api('/api/catalog')]);const t=s.totals;
-  const hr=new Date().getHours(),pct=t.total?Math.round((t.total-t.out_now)/t.total*100):0;
-  const bar=p=>h('div',{class:'bar'},h('i',{style:'width:'+p+'%'}));
-  const rows=s.stores.map(r=>h('tr',{},h('td',{},h('b',{},r.store)),
-    r.loaded?[h('td',{class:'n'},fmt(r.total)),h('td',{class:'n'},fmt(r.out_now)),h('td',{class:'n'},fmt(r.out_today)),h('td',{class:'n'},fmt(r.in_today)),h('td',{},bar(r.total?Math.round((r.total-r.out_now)/r.total*100):0))]
-      :[h('td',{colspan:5,class:'mute'},'Product list not loaded. An admin can add it on the Stores page.')]));
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},(hr<12?'Good morning, ':hr<18?'Good afternoon, ':'Good evening, ')+me.user),h('div',{class:'mute'},"Here's what's happening with your stock today")),
-    h('div',{class:'mute'},new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))),
-    h('div',{class:'kpis'},kpi('Total variations',t.total,'#0b63c9'),kpi('Out of stock now',t.out_now,'#c43d2e'),kpi('Stocked out today',t.out_today,'#b7791f'),kpi('Stocked in today',t.in_today,'#12805c')),
-    h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},'Stock health'),h('div',{class:'mute'},fmt(t.total-t.out_now)+' of '+fmt(t.total)+' variations in stock')),h('div',{style:'width:260px'},bar(pct)),h('b',{style:'color:var(--blue);font-size:22px'},pct+'%'))),
-    chartCard(s,cat),h('div',{class:'card'},h('h2',{},'Stores'),h('div',{class:'scroll'},h('table',{},h('tr',{},h('th',{},'Store'),...['Variations','Out now','Out today','In today'].map(x=>h('th',{class:'n'},x)),h('th',{},'In stock')),rows))),
-    h('div',{class:'card'},h('h2',{},'Today’s activity'),actTable(a)),
-    h('p',{class:'mute'},'Counts use each store’s saved product list. Sales on OnBuy change stock after the list was saved, so refresh a store on the Stores page now and then.'))}
-
+ const range=h('select',{'aria-label':'Period'},...[[7,'Last 7 days'],[30,'Last 30 days'],[1,'Today']].map(([v,t])=>h('option',{value:v},t)));
+ const filter=h('select',{'aria-label':'Dashboard store'},h('option',{value:''},'All stores'),...me.stores.map(n=>h('option',{value:n},n)));
+ const body=h('div'),refresh=h('button',{class:'btn ghost'},'Refresh');
+ let latest=0,currency=true;
+ async function load(force){
+  const id=++latest;
+  body.replaceChildren(h('div',{class:'card mute'},'Loading orders and stock…'));
+  try{
+    const [s,a,cat,data]=await Promise.all([api('/api/stats'),api('/api/activity?days=1&limit=15'),api('/api/catalog'),api('/api/performance?days='+range.value+(force?'&refresh=1':''))]);
+    if(id!==latest)return;
+    const draw=()=>{
+      const rows=s.stores.filter(r=>!filter.value||filter.value===r.store).map(r=>{
+        const d=data.stores.find(x=>x.store===r.store);
+        const sum=k=>Object.values(d.daily||{}).reduce((n,v)=>n+v[k],0);
+        return {...r,...d,sales:sum('sales'),orders:sum('orders'),waiting:sum('waiting')}
+      });
+      const total=k=>rows.reduce((n,r)=>n+r[k],0),orders=total('orders'),sales=total('sales'),n=total('total'),out=total('out_now'),pct=n?Math.round((n-out)*100/n):0;
+      const card=(key,title,value,sub,color)=>h('div',{class:'card metric',style:'--accent:'+color},h('div',{class:'row'},h('span',{class:'metricIcon'},ic(ICONS[key])),title),h('strong',{},value),h('small',{},sub));
+      const top=h('div',{class:'metrics'},card('ana','Gross sales',pounds(sales),'Excludes cancelled and fully refunded','#6945ea'),card('ord','Total orders',fmt(orders),fmt(total('waiting'))+' awaiting dispatch','#2982dd'),card('tag','Average order',orders?pounds(Math.round(sales/orders)):'—','Gross sales per order','#0b9879'),card('stock','Out of stock',fmt(out),'Across '+fmt(n)+' variations','#ea8050'));
+      const series=data.days.map(day=>rows.reduce((v,r)=>v+(r.daily?.[day]?.[currency?'sales':'orders']||0),0));
+      const mode=h('div',{class:'seg'},...['Sales','Orders'].map((t,i)=>h('button',{class:currency===!i?'on':'',onclick:()=>{currency=!i;draw()}},t)));
+      const charts=h('div',{class:'graphs'},h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow'},'Performance'),mode),trend(data.days,series,currency)),
+       h('div',{class:'card'},h('h2',{},'Stock health'),h('div',{class:'wheel',style:'--pct:'+pct+'%'},h('div',{},h('strong',{},n?pct+'%':'—'),h('small',{},'In stock'))),
+       ...[['In stock',n-out],['Out of stock',out],['Stocked in today',total('in_today')],['Stocked out today',total('out_today')]].map(([t,v])=>h('div',{class:'lineStat'},t,h('b',{},fmt(v))))));
+      const stores=h('div',{class:'card scroll'},h('h2',{},'Store performance'),h('table',{},h('tr',{},...['Store','Orders','Sales','Awaiting','Variations','Out','Last sync'].map(t=>h('th',{},t))),rows.map(r=>h('tr',{class:'clickRow',onclick:()=>storeSheet(r.store)},h('td',{},h('b',{},r.store)),...[r.error?'—':fmt(r.orders),r.error?'—':pounds(r.sales),r.error?'—':fmt(r.waiting),fmt(r.total),fmt(r.out_now),r.loaded_at||'Not synced'].map(t=>h('td',{},t))))));
+      body.replaceChildren(...rows.filter(r=>r.error).map(r=>h('p',{class:'err'},r.store+' excluded from order totals · '+r.error)),top,charts,stores,...(!filter.value?[chartCard(s,cat)]:[]),h('div',{class:'card'},h('h2',{},'Recent stock changes today'),actTable(a.filter(r=>!filter.value||r.store===filter.value))));
+    };
+    filter.onchange=draw;draw();
+  }catch(e){body.replaceChildren(h('p',{class:'err'},e.message))}
+ }
+ range.onchange=()=>load(false);refresh.onclick=()=>load(true);load(false);
+ return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Dashboard'),h('div',{class:'mute'},'Orders and sales for the selected period · Latest saved stock')),h('div',{class:'row'},filter,range,refresh)),body)
+}
+async function manager(stock){
+ const sections=[['prod','Catalogue'],['stock','Update stock']].filter(([key])=>me.pages.includes(key));
+ const active=stock?'stock':'prod';
+ const view=stock?stockView():await prodView();
+ const bar=view.querySelector('.top');
+ if(bar)bar.firstElementChild.remove();
+ return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Product Manager'),h('div',{class:'mute'},'Manage your catalogue and stock across stores')),h('div',{class:'seg'},sections.map(([k,l])=>h('button',{class:active===k?'on':'',onclick:()=>go(k)},l)))),view)
+}
 function stockView(){
-  const sku=h('input',{class:'grow',placeholder:'Type a product like PVCC_18x18_Teal, or any part of a SKU'}),qty=h('input',{type:'number',min:'1',value:'10',style:'width:90px'}),
+  const sku=h('input',{class:'grow',placeholder:'Type a product like PVCC_18x18_Teal, or any part of a SKU'}),qty=h('input',{type:'number',min:'0',max:'100000',value:'10',style:'width:100px'}),
     res=h('div'),box=h('div'),sum=h('div');
   sku.value=store('q')||'';qty.value=store('qty')||qty.value;qty.oninput=()=>store('qty',qty.value);sku.oninput=()=>store('q',sku.value);
   const vis=c=>{const l=c.closest('.item');return !l||!l.hidden};
-  const saveSel=()=>{const s={};res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>s[c.dataset.store+'|'+c.dataset.sku]=c.checked);store('sel',s)};
-  const restoreSel=()=>{const s=store('sel')||{};res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{const k=c.dataset.store+'|'+c.dataset.sku;if(k in s)c.checked=s[k];c.onchange=saveSel})};
+  const saveSel=()=>{const s={};res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>s[c.dataset.store+'|'+c.dataset.sku]=c.checked);store('sel:'+me.user,s)};
+  const restoreSel=()=>{const s=store('sel:'+me.user)||{};res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{const k=c.dataset.store+'|'+c.dataset.sku;if(k in s)c.checked=s[k];c.onchange=saveSel})};
   function addFilter(d){
     const all=d.stores.flatMap(s=>s.items);if(all.length<2)return;
     const sv=store('flt')||{},F={q:sv.q||'',sizes:new Set(sv.sizes||[]),cols:new Set(sv.cols||[]),oos:!!sv.oos};
@@ -243,27 +360,28 @@ function stockView(){
     const clear=h('button',{class:'btn ghost',onclick:()=>{F.q='';q.value='';F.sizes.clear();F.cols.clear();F.oos=false;swin.checked=false;apply()}},'Clear');
     const bar=h('div',{class:'card'},h('div',{class:'row'},h('b',{},'Narrow down'),q,swEl,clear,note),sizes.length?h('div',{class:'mute',style:'margin-top:10px'},'Size'):null,sizes.length?sizeBox:null,cols.length?h('div',{class:'mute',style:'margin-top:4px'},'Colour'):null,cols.length?colBox:null);
     const first=res.querySelector('.store-card');first?res.insertBefore(bar,first):res.append(bar);apply()}
-  async function run(fresh){store('q',sku.value);if(store('qterm')!==sku.value){store('sel',{});store('flt',null);store('qterm',sku.value)}busy(true);res.replaceChildren(h('p',{class:'mute'},fresh?'Downloading products from OnBuy… this can take a while.':'Searching…'));
+  async function run(fresh){store('q',sku.value);if(store('qterm')!==sku.value){store('sel:'+me.user,{});store('flt',null);store('qterm',sku.value)}busy(true);res.replaceChildren(h('p',{class:'mute'},fresh?'Downloading products from OnBuy… this can take a while.':'Searching…'));
     try{const d=await api('/api/search',{sku:sku.value,fresh});res.replaceChildren(...(d.understood?[h('div',{class:'card',style:'padding:12px 20px'},h('b',{},'Understood as: '),'Product '+d.understood.product+' · '+d.understood.size+' · '+d.understood.colour)]:[]),...d.stores.map(card));addFilter(d);restoreSel()}catch(e){res.replaceChildren(h('p',{class:'err'},e.message))}busy(false)}
   function card(s){
     if(s.error)return h('div',{class:'card'},h('h2',{},s.store),h('p',{class:'err'},'Could not load: '+s.error));
-    const cbs=[];const rows=s.items.map(i=>{const cb=h('input',{type:'checkbox',checked:!i.extra});cb.dataset.store=s.store;cb.dataset.sku=i.sku;cbs.push(cb);
+    const cbs=[];const rows=s.items.map(i=>{const cb=h('input',{type:'checkbox',checked:false});cb.dataset.store=s.store;cb.dataset.sku=i.sku;cbs.push(cb);
       return h('label',{class:'item','data-size':i.size||'','data-colour':i.colour||'','data-stock':String(i.stock),'data-text':[i.sku,i.name,i.colour,i.size].join(' ').toLowerCase()},cb,i.image?h('img',{class:'thumb',src:i.image,loading:'lazy',alt:''}):h('div',{class:'thumb'},(i.sku||'?')[0]),
-        h('div',{class:'grow'},h('div',{class:'mono'},i.sku),h('div',{class:'mute'},i.name)),i.extra?h('span',{class:'badge'},'in a combined pack · not ticked'):null,h('span',{class:'badge '+(i.stock===0?'out':'in')},i.stock===0?'Out':'Stock '+fmt(i.stock)))});
+        h('div',{class:'grow'},h('div',{class:'mono'},i.sku),h('div',{class:'mute'},i.name)),i.extra?h('span',{class:'badge'},'in a combined pack · not ticked'):null,h('span',{class:'badge '+(i.stock===0?'out':'in')},i.stock==null?'Unknown':i.stock===0?'Out':'Stock '+fmt(i.stock)))});
     return h('div',{class:'card store-card'},h('div',{class:'row',style:'margin-bottom:6px'},h('h2',{class:'grow',style:'margin:0'},s.store+' · ',h('span',{class:'cnt'},s.items.length+' found')),h('span',{class:'mute'},'of '+fmt(s.total)+' SKUs · list from '+s.loaded),
       s.items.length?h('button',{class:'btn ghost',onclick:()=>{const vs=cbs.filter(vis),all=vs.every(c=>c.checked);vs.forEach(c=>c.checked=!all);saveSel()}},'Select / clear'):null),rows.length?rows:h('p',{class:'mute'},'No matching SKU'))}
   async function set(stock){
-    const picked={};res.querySelectorAll('label.item input[type=checkbox]:checked').forEach(c=>{if(vis(c))(picked[c.dataset.store]??=[]).push(c.dataset.sku)});
+    if(sku.value!==store('qterm'))return toast('Search again before applying changes.','err');
+    const picked=Object.create(null);res.querySelectorAll('label.item input[type=checkbox]:checked').forEach(c=>{if(vis(c))(picked[c.dataset.store]??=[]).push(c.dataset.sku)});
     const n=Object.values(picked).flat().length;if(!n)return toast('Search for a SKU and tick at least one variation.','err');
-    if(!Number.isInteger(stock)||stock<0)return toast('Enter a valid stock level.','err');const ns=Object.keys(picked).length;if(!await confirmBox({title:stock===0?'Stock out':'Set stock level',body:`This sets ${n} listing${n>1?'s':''} to ${stock} in ${ns} store${ns>1?'s':''}.`,ok:stock===0?'Stock out':'Set stock',danger:stock===0}))return;
+    if(!Number.isInteger(stock)||stock<0||stock>100000)return toast('Enter a valid stock level.','err');const ns=Object.keys(picked).length;if(!await confirmBox({title:stock===0?'Stock out':'Set stock level',body:`This sets ${n} listing${n>1?'s':''} to ${stock} in ${ns} store${ns>1?'s':''}.`,ok:stock===0?'Stock out':'Set stock',danger:stock===0}))return;
     busy(true);try{const d=await api('/api/update',{stock,picked});toast('Updated '+d.reduce((a,r)=>a+r.sent,0)+' listings'+(d.some(r=>r.failed)?'. Some failed, see below.':''),d.some(r=>r.failed)?'err':'ok');
-      sum.replaceChildren(h('div',{class:'card'},h('h2',{},'Result'),...d.map(r=>h('p',{class:r.error||r.failed?'err':''},r.store+': '+(r.error?'failed, '+r.error:`${r.sent} updated`+(r.failed?`, ${r.failed} failed (${r.note})`:'')))))); busy(false);await run(false)}
+      sum.replaceChildren(h('div',{class:'card'},h('h2',{},'Result'),...d.map(r=>h('p',{class:r.error||r.failed?'err':''},r.store+': '+(r.error?'failed, '+r.error:`${r.sent} updated`+(r.failed?`, ${r.failed} failed (${r.note})`:'')))))); store('sel:'+me.user,{});busy(false);await run(false)}
     catch(e){toast('Update failed: '+e.message+'. Search again to check stock.','err');busy(false)}}
   sku.onkeydown=e=>{if(e.key==='Enter')run(false)};
   if(window.pendingQ){sku.value=window.pendingQ;window.pendingQ='';store('q',sku.value);setTimeout(()=>run(false),50)}else if(sku.value.trim())setTimeout(()=>run(false),50)
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Stock update'),h('div',{class:'mute'},'Search once, tick the variations, then fill or empty them in every store'))),
     h('div',{class:'card bulk'},h('div',{class:'row'},sku,h('button',{class:'btn',onclick:()=>run(false)},'Search all stores'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{if(vis(c))c.checked=true});saveSel()}},'Select all'),h('button',{class:'btn ghost',onclick:()=>{res.querySelectorAll('label.item input[type=checkbox]').forEach(c=>{if(vis(c))c.checked=false});saveSel()}},'Deselect all')),
-      h('div',{class:'row',style:'margin-top:12px'},h('span',{},'Quantity'),qty,h('button',{class:'btn green',onclick:()=>set(Number(qty.value))},'Stock in (set level)'),h('button',{class:'btn red',onclick:()=>set(0)},'Stock out (set 0)'))),sum,res)}
+      h('div',{class:'row',style:'margin-top:12px'},h('span',{},'Quantity'),qty,h('button',{class:'btn green',onclick:()=>set(qty.valueAsNumber)},'Stock in (set level)'),h('button',{class:'btn red',onclick:()=>set(0)},'Stock out (set 0)'))),sum,res)}
 
 async function actView(){
   const st=h('select',{},h('option',{value:''},'All stores'),...me.stores.map(s=>h('option',{},s))),dy=h('select',{},...[[1,'Today'],[7,'Last 7 days'],[30,'Last 30 days'],[0,'All time']].map(([v,t])=>h('option',{value:v},t))),out=h('div');
@@ -300,7 +418,7 @@ async function prodView(){
     const gone=(kind,a)=>a.length?h('div',{class:'mute',style:'margin-top:4px'},'Removed (click to bring back): ',...a.map(v=>h('a',{href:'#',style:'margin-right:10px',onclick:e=>{e.preventDefault();opt(kind,v,'reset')}},v))):null;
     const cell=(s,c,k)=>{const x=m[s+'|'+c.key];if(!x)return h('td',{},h('div',{class:'hm',style:'--c:var(--line);color:var(--mute);cursor:default',title:'No listing for '+s+' '+c.label},'–'));const p=Math.round((x.n-x.out)/x.n*100);
       return h('td',{},h('div',{class:'hm',style:`--c:${p>=70?'#12805c':p>=40?'#b7791f':'#c43d2e'};animation-delay:${k*14}ms`,title:`${r.name||r.code} · ${s} · ${c.label}\n${x.out} of ${x.n} out of stock. Click to open.`,onclick:()=>{window.pendingQ=[r.code,s,c.label].join(' ');go('stock')}},x.out?x.out+'/'+x.n:'✓'))};
-    panel.replaceChildren(h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},(r.name||r.code)+' · sizes and colours'),h('button',{class:'btn',onclick:()=>{window.pendingQ=r.code;go('stock')}},'Open all in Stock update'),h('button',{class:'btn ghost',onclick:()=>{store('prod',null);panel.replaceChildren()}},'Close')),
+    panel.replaceChildren(h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},(r.name||r.code)+' · sizes and colours'),h('button',{class:'btn',onclick:()=>{window.pendingQ=r.code;go('stock')}},'Update stock'),h('button',{class:'btn ghost',onclick:()=>{store('prod',null);panel.replaceChildren()}},'Close')),
       r.merged&&r.merged.length?h('div',{style:'margin:6px 0'},h('b',{},'Merged codes: '),...r.merged.map(c=>h('span',{class:'badge',style:'display:inline-flex;gap:6px;margin:3px'},c,admin?h('a',{href:'#',title:'Split back out',onclick:e=>{e.preventDefault();unmergeDlg(c)}},'✕'):null))):null,
       h('p',{class:'mute'},'Green: in stock. Red: mostly out. Grey dash: no listing yet. Click a square to open exactly that size and colour.'),
       h('div',{style:'margin:8px 0'},h('b',{},'Sizes: '),...g.sizes.map(s=>chip('size',s)),admin?addBox('size','e.g. 80x150'):null,gone('size',g.removed.sizes)),
@@ -371,7 +489,7 @@ async function ordersView(){
       if(e.length)list.append(h('div',{class:'card'},h('b',{class:'err'},'Some stores could not be read'),...e.map(([s,m])=>h('div',{class:'mute',style:'font-size:13px'},s+': '+m))));show()}catch(e){list.replaceChildren(h('p',{class:'err'},e.message))}}
   async function loadSum(refresh){sum.replaceChildren(h('p',{class:'mute'},'Counting orders…'));
     try{const d=await api('/api/orders/summary'+(refresh?'?refresh=1':'')),ok=d.filter(x=>!x.error),T=k=>ok.reduce((a,x)=>a+(x[k]||0),0);
-      sum.replaceChildren(h('div',{class:'kpis'},kpi('Undispatched',T('awaiting'),'#b7791f'),kpi('Priority (over 24h)',T('priority'),'#c43d2e'),kpi('Orders, last 24h',T('last24'),'#0b63c9'),kpi('Sales, last 24h',Math.round(T('revenue24')),'#12805c')),
+      sum.replaceChildren(h('div',{class:'kpis'},kpi('Undispatched',T('awaiting'),'#b7791f'),kpi('Priority (over 24h)',T('priority'),'#c43d2e'),kpi('Orders, last 24h',T('last24'),'#0b63c9'),kpi('Sales (£), last 24h',T('revenue24'),'#12805c')),
         h('div',{class:'card scroll'},h('table',{},h('tr',{},...['Store','Undispatched','Priority','Last 24h','Sales 24h'].map((t,i)=>h('th',{class:i?'n':''},t))),...d.map(x=>h('tr',{style:'cursor:pointer',onclick:()=>{stSel.value=x.store;load()}},h('td',{},h('b',{},x.store)),
           x.error?h('td',{colspan:4,class:'mute'},'Could not read: '+x.error):[h('td',{class:'n'},x.awaiting),h('td',{class:'n'},x.priority),h('td',{class:'n'},x.last24),h('td',{class:'n'},x.revenue24)])))),h('p',{class:'mute',style:'margin:8px 0 0'},'Click a store to see only its orders. Figures refresh every few minutes.'))}
     catch(e){sum.replaceChildren(h('p',{class:'err'},e.message))}}
@@ -389,15 +507,6 @@ async function storeSheet(name){const {close,body}=sheet({title:name,sub:'Stock 
       ordEl.replaceChildren(err?h('p',{class:'err'},'Orders could not be read: '+err):h('div',{},h('div',{class:'row'},h('span',{class:'badge'},a.orders.length+' undispatched'),h('span',{class:'badge out'},pr+' priority'),h('span',{class:'badge in'},l.orders.length+' in the last 24 hours'),
         h('button',{class:'btn ghost',style:'padding:5px 12px',onclick:()=>{window.pendingOrders=name;close();go('orders')}},'Open in Orders')),...a.orders.slice(0,5).map(o=>h('div',{class:'row',style:'padding:7px 0;border-top:1px solid var(--line);margin-top:6px',onclick:()=>orderSheet(o)},h('b',{class:'mono'},o.id),h('span',{class:'mute grow'},o.items.map(i=>i.sku+' ×'+i.qty).join(', ')),h('span',{},o.total)))))}).catch(e=>{ordEl.textContent='Orders unavailable: '+e.message})}
   catch(e){body.replaceChildren(h('p',{class:'err'},e.message))}}
-async function analyticsView(){
-  const[s,cat]=await Promise.all([api('/api/stats'),api('/api/catalog')]),t=s.totals,inn=t.total-t.out_now,ob={},col=p=>p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)';
-  const ring=(p,c)=>sv('svg',{viewBox:'0 0 44 44',width:66,height:66},sv('circle',{cx:22,cy:22,r:17,fill:'none',stroke:'var(--line)','stroke-width':6}),sv('circle',{cx:22,cy:22,r:17,fill:'none',stroke:c,'stroke-width':6,'stroke-linecap':'round','stroke-dasharray':`${p/100*106.8} 106.8`,transform:'rotate(-90 22 22)',class:'cseg'}),sv('text',{x:22,y:25.5,'text-anchor':'middle',class:'cv',style:'font-size:10px'},p+'%'));
-  const cards=s.stores.map(r=>{const p=r.total?Math.round((r.total-r.out_now)/r.total*100):0,o=h('div',{class:'mute',style:'font-size:12.5px;margin-top:8px'},'Orders: …');ob[r.store]=o;
-    return h('div',{class:'pc',onclick:()=>storeSheet(r.store)},h('div',{class:'row'},ring(p,col(p)),h('div',{class:'grow'},h('b',{},r.store),h('div',{class:'mute'},r.loaded?fmt(r.total)+' variations':'No list loaded yet'))),
-      r.loaded?h('div',{class:'row',style:'margin-top:10px'},h('span',{class:'badge in'},fmt(r.total-r.out_now)+' in stock'),h('span',{class:'badge out'},fmt(r.out_now)+' out')):null,o)});
-  api('/api/orders/summary').then(d=>d.forEach(x=>{const e=ob[x.store];if(e)e.textContent=x.error?'Orders: could not be read':`Orders: ${x.awaiting} undispatched · ${x.priority} priority · ${x.last24} in 24h`})).catch(()=>Object.values(ob).forEach(e=>e.textContent='Orders: not available to you'));
-  return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Analytics'),h('div',{class:'mute'},'All stores together, then store by store. Click a store for the details'))),
-    h('div',{class:'kpis'},kpi('Variations',t.total,'#0b63c9'),kpi('In stock',inn,'#12805c'),kpi('Out of stock',t.out_now,'#c43d2e'),kpi('Stocked out today',t.out_today,'#b7791f')),chartCard(s,cat),h('div',{class:'card'},h('h2',{},'Stores'),h('div',{class:'pgrid'},cards)))}
 function createView(){location.assign('/listing');return h('p',{},'Opening Listing Studio…')}
 boot();
 </script></html>
@@ -409,13 +518,13 @@ STUDIO_HTML = r'''<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Create listing · Listing Studio</title>
+<title>Create listing · OnCommerce Manager</title>
 <link rel="stylesheet" href="/studio-assets/studio.css">
 <link rel="icon" href="/studio-assets/mark.svg">
 </head>
 <body>
 <header><div class="wrap bar">
-  <div class="identity"><img src="/studio-assets/mark.svg" width="35" height="35" alt="">Listing Studio</div>
+  <a class="identity" style="color:inherit;text-decoration:none" href="/#{{back}}" title="OnCommerce Manager"><img src="/studio-assets/mark.svg" width="35" height="35" alt="">Listing Studio</a>
   <div class="market"><svg viewBox="0 0 60 36" width="20" aria-hidden="true"><rect width="60" height="36" fill="#214587"/><path d="M0 0L60 36M60 0L0 36" stroke="white" stroke-width="8"/><path d="M0 0L60 36M60 0L0 36" stroke="#dc2344" stroke-width="3"/><path d="M30 0V36M0 18H60" stroke="white" stroke-width="13"/><path d="M30 0V36M0 18H60" stroke="#dc2344" stroke-width="7"/></svg> OnBuy UK</div>
   <span class="spacer"></span>
   <span id="saved" role="status"></span>
@@ -430,7 +539,7 @@ STUDIO_HTML = r'''<!doctype html>
  <div id="layout"><section id="editor" class="panel"></section><aside id="preview" class="panel"></aside></div>
 </main>
 <dialog id="modal"></dialog><div role="status" id="message" hidden></div>
-<script>const config={{dict(user=user,stores=stores,back=back)|tojson}};</script>
+<script>const config={{dict(admin=admin,user=user,stores=stores,back=back)|tojson}};</script>
 <script src="/studio-assets/app.js"></script>
 </body></html>
 '''
@@ -623,7 +732,7 @@ const blank = () => ({
   b: [option()],
   items: {},
   imageMode: 'shared',
-  galleryMode: 'group',
+  galleryMode: 'shared',
   pointMode: 'shared',
   points: ['', '', '', '', ''],
   description: '',
@@ -641,10 +750,12 @@ try {
   const stored = JSON.parse(localStorage.getItem(storageKey));
   if (stored) {
     state = stored;
+    if (!state.imageVersion && state.imageMode === 'shared') state.galleryMode = 'shared';
     step = state.step;
   }
 } catch {}
 function save() {
+  state.imageVersion = 2;
   state.step = step;
   try {
     localStorage.setItem(storageKey, JSON.stringify(state));
@@ -668,12 +779,9 @@ function combinations() {
     }),
   );
 }
-function images({ b, v }) {
-  if (state.imageMode === 'shared') return [state.main, state.extra];
-  const main = state.imageMode === 'each' ? v.main : b.main;
-  const extra =
-    state.galleryMode === 'group' ? b.extra : state.galleryMode === 'each' ? v.extra : state.extra;
-  return [main, extra];
+function images({ a, b, v }) {
+  const sources = { shared: state, first: a, group: b, each: v };
+  return [sources[state.imageMode].main, sources[state.galleryMode].extra];
 }
 function points(v) {
   return state.pointMode === 'shared' ? state.points : (v.points ??= [...state.points]);
@@ -832,6 +940,65 @@ function go(n) {
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
+function categoryField(s) {
+  const id = input(s, 'category', 'e.g. 5041', numeric),
+    info = hint(s.categoryName || '');
+  id.addEventListener('input', () => {
+    info.textContent = s.categoryName = '';
+    save();
+  });
+  const find = button(
+    'Find category',
+    () => {
+      const search = el('input'),
+        out = div('stack');
+      search.placeholder = 'Search by name or ID';
+      let sequence = 0;
+      async function run() {
+        const token = ++sequence,
+          q = search.value.trim();
+        if (!q) return;
+        out.replaceChildren(hint('Searching OnBuy UK…'));
+        try {
+          const rows = config.stores.length
+            ? await api('categories?q=' + encodeURIComponent(q))
+            : ['rug', 'rugs', '5041'].includes(q.toLowerCase())
+              ? [{ id: '5041', name: 'Rugs', tree: 'Sample category' }]
+              : [];
+          if (token !== sequence) return;
+          out.replaceChildren(
+            ...rows.map((r) => {
+              const b = button(r.name + ' · ' + r.id, () => {
+                s.category = id.value = r.id;
+                info.textContent = s.categoryName = r.name;
+                modal.close();
+                changed();
+              });
+              return stack(b, hint(r.tree));
+            }),
+          );
+          if (!rows.length)
+            out.append(
+              hint(
+                config.stores.length
+                  ? 'No listable categories found. Try a shorter name.'
+                  : 'Connect a store for API search. Only the Rugs example is available.',
+              ),
+            );
+        } catch (e) {
+          out.replaceChildren(note(e.message, 'error'));
+        }
+      }
+      search.onkeydown = (e) => {
+        if (e.key === 'Enter') run();
+      };
+      popup('Find a category', search, button('Search OnBuy', run, 'primary'), out);
+      search.focus();
+    },
+    'link',
+  );
+  return div('', div('bar', field('Category ID', id, true), find), info);
+}
 function basics() {
   const s = state;
   const title = input(s, 'title', 'Enter your product title', {
@@ -865,10 +1032,7 @@ function basics() {
     return field('Variation ' + i + ' name', n, true);
   };
   return stack(
-    grid(
-      box('Brand name', s, 'brand', 'e.g. Aspire Homeware', true),
-      box('Category ID', s, 'category', 'e.g. 5041', true, numeric),
-    ),
+    grid(box('Brand name', s, 'brand', 'e.g. Aspire Homeware', true), categoryField(s)),
     field('Product title', titleBox, true),
     hr(),
     div(
@@ -1054,44 +1218,49 @@ function pictures() {
     }
     return stack(...out);
   }
-  const grouped = s.imageMode === 'group',
-    separate = s.imageMode !== 'shared';
-  const mainEach = s.imageMode === 'each',
-    extraEach = s.galleryMode === 'each';
-  const block = (title, content, i) => {
-    const n = el('details', '', el('summary', '', title), content);
-    n.open = !i;
-    return n;
-  };
+  const plural = (x) => (/s$/i.test(x) ? x : x + 's');
+  const modes = [
+    ['shared', 'Same for all'],
+    ['first', 'Same for all ' + plural(s.axis2).toLowerCase()],
+    ['group', 'Same for all ' + plural(s.axis1).toLowerCase()],
+    ['each', 'Per variation'],
+  ];
+  const sections = [];
+  for (const [key, axis, arr] of [
+    ['first', s.axis1, s.a],
+    ['group', s.axis2, s.b],
+    ['each', 'variation', all],
+  ]) {
+    const main = s.imageMode === key,
+      extra = s.galleryMode === key;
+    if (!main && !extra) continue;
+    sections.push(
+      el('h3', '', 'One set per ' + axis),
+      div(
+        '',
+        arr.map((o, i) => {
+          const panel = el(
+            'details',
+            '',
+            el('summary', '', o.label || o.name),
+            imageFields(o.v || o, main, extra),
+          );
+          panel.open = i === 0;
+          return panel;
+        }),
+      ),
+    );
+  }
   return stack(
     el('h3', '', 'Default images'),
-    choices(s, 'imageMode', [
-      ['shared', 'Same for all'],
-      ['group', 'By ' + s.axis2],
-      ['each', 'Per variation'],
-    ]),
-    separate && el('h3', '', 'Additional images'),
-    separate &&
-      choices(s, 'galleryMode', [
-        ['group', 'Reuse by ' + s.axis2],
-        ['each', 'Per variation'],
-        ['shared', 'Same for all'],
-      ]),
+    choices(s, 'imageMode', modes),
+    el('h3', '', 'Additional images'),
+    choices(s, 'galleryMode', modes),
     hr(),
     el('h3', '', 'Main product'),
+    hint('The parent listing uses these images. Shared images also apply to every variation.'),
     imageFields(s, true, true),
-    separate &&
-      (grouped || s.galleryMode === 'group') &&
-      div(
-        '',
-        s.b.map((b, i) => block(b.name, imageFields(b, grouped, s.galleryMode === 'group'), i)),
-      ),
-    separate &&
-      (mainEach || extraEach) &&
-      div(
-        '',
-        all.map(({ label, v }, i) => block(label, imageFields(v, mainEach, extraEach), i)),
-      ),
+    ...sections,
   );
 }
 function codes() {
@@ -1621,12 +1790,60 @@ function chooseStore() {
     row(keep, space(), live),
   );
 }
+function removeJob(id) {
+  confirmAction(
+    id === 'all' ? 'Clear submission history?' : 'Remove submission?',
+    'This removes history only. Active jobs and OnBuy listings stay in place.',
+    'Confirm',
+    async () => {
+      await api('remove', { id });
+      await historyView();
+    },
+  );
+}
+async function viewJob(job) {
+  const detail = await api('jobs/' + job.id),
+    p = detail.payload?.products[0];
+  const link = el('a', 'button', 'View on OnBuy');
+  link.href = detail.url || '';
+  link.target = '_blank';
+  link.rel = 'noopener';
+  const offers = p ? p.variants.map((v) => v.listings.new) : detail.offers;
+  popup(
+    job.title,
+    hint(job.store + ' · ' + job.state),
+    detail.url && link,
+    p
+      ? hint(p.brand_name + ' · Category ' + p.category_id)
+      : hint('Older submission. Only retained details are available.'),
+    table(
+      ['SKU', 'Price', 'Stock'],
+      offers.map((o) => [o.sku, price(o.price), String(o.stock)]),
+    ),
+    p &&
+      el(
+        'details',
+        '',
+        el('summary', '', 'Submitted JSON'),
+        el('pre', '', JSON.stringify(detail.payload, null, 2)),
+      ),
+    button('Back to submissions', historyView),
+  );
+}
 function jobBlock(job) {
   const n = stack(
     row(el('b', '', job.store), el('span', 'pill', job.state)),
     el('h3', '', job.title),
     hint(new Date(job.created * 1000).toLocaleString() + (job.queue_id ? ' · Queue ' + job.queue_id : '')),
     note(job.note, job.state === 'accepted' ? 'good' : job.state === 'queued' ? '' : 'warn'),
+  );
+  n.append(
+    row(
+      button('View listing', () => viewJob(job)),
+      config.admin &&
+        !['sending', 'checking', 'queued', 'activating'].includes(job.state) &&
+        button('Remove', () => removeJob(job.id), 'danger'),
+    ),
   );
   if (job.state === 'queued')
     n.append(
@@ -1653,6 +1870,7 @@ async function historyView() {
   const jobs = await api('jobs');
   popup(
     'Submissions',
+    config.admin && jobs.length > 0 && button('Clear all submissions', () => removeJob('all'), 'danger'),
     ...(jobs.length ? jobs.map((j) => div('group', jobBlock(j))) : [hint('No submissions yet.')]),
   );
 }
@@ -1741,7 +1959,29 @@ function fromJSON(data) {
     }
     if (trim(offer.stock) !== s.stock) v.stock = trim(offer.stock);
   }
-  if (shared) s.imageMode = 'shared';
+  for (const [mode, key] of [
+    ['imageMode', 'main'],
+    ['galleryMode', 'extra'],
+  ]) {
+    const same = (axis) =>
+      axis.every((o) => {
+        const subset = rows.filter((r) => trim(r[axis === s.a ? 'variant_1' : 'variant_2'].name) === o.name);
+        const vals = subset.map((r) =>
+          key === 'main' ? trim(r.default_image) : (r.additional_images || []).join('\n'),
+        );
+        o[key] = vals[0];
+        return vals.every((v) => v === vals[0]);
+      });
+    const first = same(s.a),
+      group = same(s.b);
+    s[mode] = Object.values(s.items).every((v) => v[key] === s[key])
+      ? 'shared'
+      : group
+        ? 'group'
+        : first
+          ? 'first'
+          : 'each';
+  }
   if (s.a.length * s.b.length !== rows.length)
     throw Error('This product does not contain a complete variation grid.');
   return s;
@@ -1790,7 +2030,8 @@ $('#account').onclick = () => {
   popup(
     config.user,
     hint(config.stores.length + ' stores configured'),
-    config.back && button('Back to Stock Control', () => location.assign('/#' + config.back), '', 'back'),
+    config.back &&
+      button('Back to OnCommerce Manager', () => location.assign('/#' + config.back), '', 'back'),
     button('Sign out', async () => {
       await fetch('/api/logout', { method: 'POST' });
       location.assign('/');
@@ -1816,6 +2057,8 @@ document.addEventListener('keydown', (e) => {
 if (step > 0 && basicsError()) step = 0;
 if (step > 1 && axesError()) step = 1;
 render();
+
+if (config.user && location.hash === '#submissions') historyView().catch((e) => alertUser(e.message));
 '''
 
 
@@ -2769,6 +3012,9 @@ dialog .bar {
     bottom: 12px;
   }
 }
+.grid>div>.bar{align-items:flex-end;gap:8px}.grid>div>.bar label{flex:1}.grid>div>.bar button{font-size:12px;padding-bottom:13px}
+dialog button{white-space:normal}
+@media(max-width:600px){header .identity{font-size:14px}header .bar{gap:6px}#saved{display:none}}
 '''
 
 
