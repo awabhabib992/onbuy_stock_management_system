@@ -518,7 +518,7 @@ function manageListings(){
  const term=h('input',{class:'grow',placeholder:'OPC, SKU or title keyword','aria-label':'Listing search'});
  const live=h('input',{type:'checkbox'}),results=h('div'),message=h('div'),footer=h('div',{class:'row'});
  const content=h('div',{},h('div',{class:'row'},shop,term,h('button',{class:'btn',onclick:search},'Search')),
- h('p',{},h('label',{class:'row'},live,'Look up exact OPC on OnBuy')),h('p',{class:'mute'},'Keyword search uses saved listings. Sync in Stores first if OPCs are missing. Select up to 20 listings from one store.'),message,footer,results);
+ h('p',{},h('label',{class:'row'},live,'Look up exact OPC on OnBuy')),h('p',{class:'mute'},'Keyword search uses saved listings. Review checks each SKU live and fills missing OPCs. Select up to 20 listings from one store.'),message,footer,results);
  const dialog=sheet({title:'Delete listings',sub:'Remove selected listings from OnBuy UK',wide:true,content});
  let token=0,dirty=false;
  function clear(){token++;results.replaceChildren();footer.replaceChildren();message.replaceChildren()}
@@ -536,28 +536,42 @@ function manageListings(){
      const count=h('b',{class:'grow'},'0 selected');
      if(d.rows.length)footer.append(count,del);
      for(const r of d.rows){
-       const cb=h('input',{type:'checkbox',disabled:!r.opc,onchange:()=>{
+       const cb=h('input',{type:'checkbox',onchange:()=>{
          if(cb.checked&&picked.size===20){cb.checked=false;return toast('Select up to 20 at a time.','err')}
          if(cb.checked)picked.add(r);else picked.delete(r);
          count.textContent=picked.size+' selected';del.disabled=!picked.size;
        }});
-       results.append(h('label',{class:'item'},cb,h('div',{class:'grow'},h('b',{},r.name||r.sku),h('div',{class:'mono'},r.sku+' · '+(r.opc||'Sync store for OPC'))),h('small',{},'Stock '+fmt(r.stock))));
+       results.append(h('label',{class:'item'},cb,h('div',{class:'grow'},h('b',{},r.name||r.sku),h('div',{class:'mono'},r.sku+' · '+(r.opc||'Check OPC at review'))),h('small',{},'Stock '+fmt(r.stock))));
      }
-     del.onclick=()=>{
-       const items=[...picked].map(({sku,opc})=>({sku,opc}));
+     del.onclick=async()=>{
+       if(del.disabled)return;
+       const requested=[...picked].map(({sku,opc})=>({sku,opc}));
+       del.disabled=true;
+       results.inert=true;
+       message.textContent='Checking selected listings on OnBuy…';
+       let review;
+       try{
+         review=await api('/api/products/review',{store:name,items:requested});
+       }catch(e){if(id===token)message.textContent=e.message;return}
+       finally{del.disabled=false;results.inert=false}
+       if(id!==token)return;
+       const items=review.items.map(({sku,opc})=>({sku,opc}));
+       const skipped=Object.entries(review.blocked).map(([sku,why])=>h('p',{class:'err'},sku+' · '+why));
+       if(!items.length){message.replaceChildren('Nothing to delete.',...skipped);return}
        const phrase='DELETE '+name;
        const typed=h('input',{placeholder:phrase,'aria-label':'Confirm deletion',autocomplete:'off',style:'width:100%'});
        const commit=h('button',{class:'btn red',disabled:true},'Delete from OnBuy');
-       typed.oninput=()=>commit.disabled=typed.value!==phrase;
+       typed.oninput=()=>commit.disabled=typed.value.trim()!==phrase;
        content.replaceChildren(h('h2',{},name+' · '+items.length+' selected'),h('p',{class:'err'},'This deletes the following live store listings. It cannot be undone here.'),
-         ...items.map(r=>h('p',{class:'mono'},r.sku+' · '+r.opc)),h('p',{},'Type ',h('b',{},phrase),' to confirm.'),typed,h('p',{class:'row'},h('button',{class:'btn ghost',onclick:()=>{dialog.close();manageListings()}},'Cancel'),commit));
+         ...skipped, ...review.items.map(r=>h('p',{class:'mono'},r.sku+' · '+r.opc+' · '+r.name)),h('p',{},'Type ',h('b',{},phrase),' to confirm.'),typed,h('p',{class:'row'},h('button',{class:'btn ghost',onclick:()=>{dialog.close();manageListings()}},'Cancel'),commit));
        commit.onclick=async()=>{
-         if(typed.value!==phrase||commit.disabled)return;
+         if(typed.value.trim()!==phrase||commit.disabled)return;
          commit.disabled=typed.disabled=true;
          content.replaceChildren(h('p',{},'Verifying the selected SKUs with OnBuy…'));
          try{
-           const r=await api('/api/products/delete',{store:name,items,confirm:typed.value});
-           content.replaceChildren(h('h2',{},name+' · '+r.deleted.length+' deleted'),...r.deleted.map(x=>h('p',{class:'mono'},x+' · Deleted')),...Object.entries(r.failed).map(([x,e])=>h('p',{class:'err'},x+' · '+e)));
+           const r=await api('/api/products/delete',{store:name,items,confirm:typed.value.trim()});
+           content.replaceChildren(h('h2',{},name+' · '+r.deleted.length+' verified deleted · '+Object.keys(r.failed).length+' unresolved'),...r.deleted.map(x=>h('p',{class:'mono'},x+' · Deleted')),...Object.entries(r.failed).map(([x,e])=>h('p',{class:'err'},x+' · '+e)));
+           content.append(h('button',{class:'btn ghost',onclick:()=>{dialog.close();manageListings()}},'Search again'));
            if(r.deleted.length&&location.hash==='#prod')go('prod');
          }catch(e){content.replaceChildren(h('p',{class:'err'},e.message+' Check Activity and OnBuy before retrying.'))}
        };

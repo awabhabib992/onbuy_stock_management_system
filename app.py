@@ -692,46 +692,118 @@ def find_listings():
     return jsonify(rows=rows[:100],more=len(rows)>100)
 
 
+def listing_error(data, fallback):
+    if isinstance(data,dict):
+        for field in ("error","errors","message","detail"):
+            if data.get(field):
+                return str(data[field])[:220]
+    return fallback
+
+
+def inspect_listings(headers, skus):
+    # One exact filter per request avoids repeated query keys being collapsed.
+    def lookup(sku):
+        try:
+            response=requests.request("GET",API+"/listings",headers={**headers,"Cache-Control":"no-cache"},
+                params={"site_id":SITE,"filter[sku]":sku,"limit":100},timeout=(4,10),allow_redirects=False)
+            data=response.json()
+            rows=data.get("results")
+            if (response.status_code!=200 or data.get("success") is False or data.get("error")
+                or data.get("errors") or str(data.get("status","")).lower() in ("error","failed","failure")
+                or not isinstance(rows,list)):
+                return None,listing_error(data,f"OnBuy lookup failed (HTTP {response.status_code}).")
+            total=(data.get("metadata") or {}).get("total_rows")
+            if total is not None and int(total)!=len(rows):
+                return None,"Incomplete OnBuy results."
+            if not rows:
+                return None,None
+            if len(rows)!=1 or str(rows[0].get("sku"))!=sku or not opc_of(rows[0]):
+                return None,"OnBuy did not return one exact SKU with an OPC."
+            return rows[0],None
+        except (requests.RequestException,ValueError,TypeError,AttributeError):
+            return None,"Could not read the OnBuy listing. Check your connection and API access."
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return dict(zip(skus,pool.map(lookup,skus)))
+
+
+@app.post("/api/products/review")
 @app.post("/api/products/delete")
 @need(admin=True)
 def delete_listings():
+    review=request.path.endswith("/review")
     body=request.get_json()
     name=body.get("store")
     store=NAMES.get(name)
     items=body.get("items")
-    if (not store or body.get("confirm")!="DELETE "+name or not isinstance(items,list)
-        or not 1<=len(items)<=20 or any(not isinstance(x,dict) or not isinstance(x.get("sku"),str)
-        or not x["sku"].strip() or not x.get("opc") for x in items)):
-        return jsonify(error="Confirm the store and select 1–20 listings with an OPC."),400
-    selected={x["sku"]:x["opc"] for x in items}
+    if (not store or not isinstance(items,list) or not 1<=len(items)<=20
+        or any(not isinstance(x,dict) or not isinstance(x.get("sku"),str)
+               or not x["sku"].strip() or not isinstance(x.get("opc",""),str) for x in items)):
+        return jsonify(error="Select a store and 1–20 valid listings."),400
+    selected={x["sku"]:opc_of(x) for x in items}
     if len(selected)!=len(items):
         return jsonify(error="Duplicate selection."),400
+    if not review and (body.get("confirm")!="DELETE "+name or not all(selected.values())):
+        return jsonify(error="Review the live OPCs and confirm the store."),400
     try:
         headers=auth(store)
-        check=call("GET","/listings",headers=headers,store=store,
-                   params={"site_id":SITE,"filter[sku]":list(selected),"limit":100})
-        live=check["results"]
-        if (check.get("error") or check.get("success") is False or len(live)!=len(items)
-            or {r["sku"]:opc_of(r) for r in live}!=selected):
-            return jsonify(error="Listings changed or could not be verified. Sync the store and search again. Nothing deleted."),409
     except Exception:
-        return jsonify(error="Could not verify the selected listings. Nothing deleted."),502
+        return jsonify(error="Could not authenticate this store with OnBuy. Nothing deleted."),502
+    live,blocked=[],{}
+    for sku,(row,reason) in inspect_listings(headers,selected).items():
+        if reason or not row:
+            blocked[sku]=reason or "SKU not found on OnBuy. Sync this store."
+        elif selected[sku] and selected[sku]!=opc_of(row):
+            blocked[sku]="OPC changed. Sync this store and review the new listing."
+        else:
+            live.append(row)
+    if review:
+        return jsonify(items=[dict(view(r),opc=opc_of(r),sku=r["sku"]) for r in live],blocked=blocked)
+    if blocked:
+        return jsonify(error="Nothing deleted. "+" ".join(f"{k} — {v}" for k,v in blocked.items())),409
+    # Send the destructive request exactly once, even if the connection drops.
+    statuses={}
+    problem="OnBuy did not confirm this SKU. Check the store before retrying."
     try:
         response=requests.request("DELETE",API+"/listings/by-sku",headers=headers,
-                    json={"site_id":SITE,"skus":list(selected)},timeout=(8,45),allow_redirects=False)
-        result=response.json() if 200<=response.status_code<300 else {}
-        statuses=result.get("results") if result.get("success") is True else {}
-        if not isinstance(statuses,dict):statuses={}
-    except Exception:
-        statuses={}
+                    json={"site_id":SITE,"skus":list(selected)},timeout=(8,30),allow_redirects=False)
+        try:
+            result=response.json()
+        except ValueError:
+            result={}
+        if not isinstance(result,dict):
+            result={}
+        if not 200<=response.status_code<300:
+            problem=f"OnBuy HTTP {response.status_code} — "+listing_error(result,"Check store permissions and API limits.")
+        else:
+            problem=listing_error(result,problem)
+            statuses=result.get("results",{})
+            if isinstance(statuses,list):
+                statuses={str(r["sku"]):r for r in statuses if isinstance(r,dict) and "sku" in r}
+            if not isinstance(statuses,dict):
+                statuses={}
+    except requests.RequestException:
+        problem="Connection lost during deletion. Check OnBuy before retrying."
     done,failed=[],{}
     for sku in selected:
         item=statuses.get(sku)
-        if not isinstance(item,dict):item={}
-        if item.get("status")=="ok" and not item.get("error"):
-            done.append(sku)
-        else:
-            failed[sku]=str(item.get("error") or "Unconfirmed. Check OnBuy before retrying.")[:200]
+        if not isinstance(item,dict):
+            item={}
+        if item.get("error") or item.get("errors") or item.get("success") is False:
+            failed[sku]=listing_error(item,"OnBuy rejected this SKU.")
+        elif str(item.get("status","")).lower()!="ok" and item.get("success") is not True:
+            failed[sku]=listing_error(item,problem)
+    accepted=[k for k in selected if k not in failed]
+    if accepted:
+        after=inspect_listings(headers,accepted)
+        pending=[k for k,(row,reason) in after.items() if row]
+        if pending:
+            time.sleep(1)
+            after.update(inspect_listings(headers,pending))
+        for sku,(row,reason) in after.items():
+            if reason or row:
+                failed[sku]="Deletion unverified. "+(reason or "Still listed on OnBuy.")+" Check the store before retrying."
+            else:
+                done.append(sku)
     q("""insert into activity(ts,"user",store,sku,old_stock,new_stock,action,status,note)
          values(?,?,?,?,?,?,'delete',?,?)""",
       [(stamp(),g.user["username"],name,r["sku"],num(r.get("stock")),None,
