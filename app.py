@@ -666,6 +666,26 @@ def opc_of(row):
     return str(row.get("opc") or row.get("product_encoded_id") or "").strip().upper()
 
 
+@app.get("/api/products/deleted.csv")
+@need(admin=True)
+def deleted_csv():
+    # Reuse the durable activity ledger, including earlier successful deletions.
+    rows=q("""select ts, "user", store, sku, note, old_stock from activity
+              where action='delete' and status='ok' order by id desc""")
+    output=io.StringIO(newline="")
+    writer=csv.writer(output)
+    writer.writerow(["Deleted at","User","Store","SKU","OPC","Previous stock"])
+    def cell(value):
+        if isinstance(value,str) and value.lstrip().startswith(("=","+","-","@")):
+            return "'"+value
+        return value
+    for row in rows:
+        writer.writerow([cell(row[k]) for k in ("ts","user","store","sku","note","old_stock")])
+    return Response("\ufeff"+output.getvalue(),content_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition":"attachment; filename=deleted-skus.csv",
+                             "Cache-Control":"private, no-store"})
+
+
 @app.post("/api/products/find")
 @need(admin=True)
 def find_listings():
@@ -674,12 +694,17 @@ def find_listings():
     term=str(body.get("term") or "").strip()
     if not store or not term or len(term)>150:
         return jsonify(error="Select a store and enter an OPC, SKU or product keyword."),400
+    offset=body.get("offset",0)
+    if type(offset) is not int or not 0<=offset<=2147483647:
+        return jsonify(error="Invalid search offset."),400
     if body.get("live"):
         try:
             data=call("GET","/listings",headers=auth(store),store=store,
-                      params={"site_id":SITE,"filter[opc]":term.upper(),"limit":100})
+                      params={"site_id":SITE,"filter[opc]":term.upper(),"limit":100,"offset":offset})
             rows=[dict(view(r),opc=opc_of(r)) for r in data["results"] if opc_of(r)==term.upper()]
-            return jsonify(rows=rows,more=len(rows)==100)
+            total=(data.get("metadata") or {}).get("total_rows")
+            more=offset+len(rows)<int(total) if total is not None else len(rows)==100
+            return jsonify(rows=rows,more=bool(rows and more))
         except Exception:
             return jsonify(error="Could not check OnBuy. Check your connection and retry."),502
     match="%"+term.lower().replace("!","!!").replace("%","!%").replace("_","!_")+"%"
@@ -687,8 +712,8 @@ def find_listings():
               from listing l left join listing_opc o on l.store=o.store and l.sku=o.sku
               where l.store=? and (lower(l.sku) like ? escape '!' or lower(l.name) like ? escape '!'
               or lower(o.opc) like ? escape '!' or l.norm like ? escape '!')
-              order by case when lower(l.sku)=? or lower(o.opc)=? then 0 else 1 end,l.sku limit 101""",
-           (store["name"],match,match,match,match,term.lower(),term.lower()))
+              order by case when lower(l.sku)=? or lower(o.opc)=? then 0 else 1 end,l.sku limit 101 offset ?""",
+           (store["name"],match,match,match,match,term.lower(),term.lower(),offset))
     return jsonify(rows=rows[:100],more=len(rows)>100)
 
 

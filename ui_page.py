@@ -514,69 +514,131 @@ async function usersView(){
       h('td',{},h('div',{class:'row'},x.role==='admin'?null:h('button',{class:'btn ghost',onclick:()=>drawer({title:'Page access',sub:x.username,fields:[{key:'pages',label:'Pages this person can open',type:'checks',options:ALLP,value:x.pages}],onSave:async v=>{await api('/api/users/'+encodeURIComponent(x.username),{pages:v.pages});toast('Page access saved');go('users')}})},'Pages'),h('button',{class:'btn ghost',onclick:()=>drawer({title:'Edit email',sub:x.username,fields:[{key:'email',label:'Email address',type:'email',value:x.email||''}],onSave:async v=>{await api('/api/users/'+encodeURIComponent(x.username),{email:v.email});toast('Email saved');go('users')}})},'Edit email'),h('button',{class:'btn ghost',onclick:()=>drawer({title:'Reset password',sub:x.username,fields:[{key:'password',label:'New password',type:'password',hint:'At least 8 characters'}],save:'Change password',onSave:async v=>{await api('/api/users/'+encodeURIComponent(x.username),{password:v.password});toast('Password changed for '+x.username);go('users')}})},'Reset password'),
         x.username===me.user?null:h('button',{class:'btn ghost',onclick:()=>act(x.username,{active:!x.active})},x.active?'Disable':'Enable'))))))))}
 function manageListings(){
- const shop=h('select',{'aria-label':'Listing store'},h('option',{value:''},'Choose store'),me.stores.map(n=>h('option',{value:n},n)));
+ const shop=h('select',{'aria-label':'Listing store'},h('option',{value:''},'Choose store'),h('option',{value:'*'},'Select all stores'),me.stores.map(n=>h('option',{value:n},n)));
  const term=h('input',{class:'grow',placeholder:'OPC, SKU or title keyword','aria-label':'Listing search'});
- const live=h('input',{type:'checkbox'}),results=h('div'),message=h('div'),footer=h('div',{class:'row'});
+ const live=h('input',{type:'checkbox'}),results=h('div'),message=h('div',{'aria-live':'polite'}),footer=h('div',{class:'row'});
+ const download=()=>h('a',{class:'btn ghost',href:'/api/products/deleted.csv',download:'deleted-skus.csv'},'Download deleted SKUs (CSV)');
  const content=h('div',{},h('div',{class:'row'},shop,term,h('button',{class:'btn',onclick:search},'Search')),
- h('p',{},h('label',{class:'row'},live,'Look up exact OPC on OnBuy')),h('p',{class:'mute'},'Keyword search uses saved listings. Review checks each SKU live and fills missing OPCs. Select up to 20 listings from one store.'),message,footer,results);
+ h('p',{},h('label',{class:'row'},live,'Look up exact OPC on OnBuy')),h('p',{class:'mute'},'Keyword search uses saved listings. Review checks each SKU on OnBuy. The CSV includes successful deletions across all stores.'),download(),message,footer,results);
  const dialog=sheet({title:'Delete listings',sub:'Remove selected listings from OnBuy UK',wide:true,content});
- let token=0,dirty=false;
+ const restart=label=>h('button',{class:'btn ghost',onclick:()=>{dialog.close();manageListings()}},label);
+ let token=0;
  function clear(){token++;results.replaceChildren();footer.replaceChildren();message.replaceChildren()}
  shop.onchange=live.onchange=term.oninput=clear;
  term.onkeydown=e=>{if(e.key==='Enter')search()};
  async function search(){
-   clear();const name=shop.value,id=token;
-   if(!name||!term.value.trim()){message.textContent='Choose a store and enter your search.';return}
-   message.textContent='Searching…';
-   try{
-     const d=await api('/api/products/find',{store:name,term:term.value,live:live.checked});
-     if(id!==token)return;
-     message.textContent=d.more?'Showing the first 100 results. Narrow your search.':d.rows.length+' matching listings';
-     const picked=new Set(),del=h('button',{class:'btn red',disabled:true},'Review deletion');
-     const count=h('b',{class:'grow'},'0 selected');
-     if(d.rows.length)footer.append(count,del);
-     for(const r of d.rows){
-       const cb=h('input',{type:'checkbox',onchange:()=>{
-         if(cb.checked&&picked.size===20){cb.checked=false;return toast('Select up to 20 at a time.','err')}
-         if(cb.checked)picked.add(r);else picked.delete(r);
-         count.textContent=picked.size+' selected';del.disabled=!picked.size;
-       }});
-       results.append(h('label',{class:'item'},cb,h('div',{class:'grow'},h('b',{},r.name||r.sku),h('div',{class:'mono'},r.sku+' · '+(r.opc||'Check OPC at review'))),h('small',{},'Stock '+fmt(r.stock))));
+   clear();
+   const names=shop.selectedIndex===1?me.stores:[shop.value],id=token,query=term.value.trim(),online=live.checked;
+   if(!shop.value||!query){message.textContent='Choose a store and enter your search.';return}
+   const groups=[],errors=[];
+   for(const store of names){
+     const seen=new Map();
+     try{
+       for(;;){
+         message.textContent='Searching '+store+' · '+seen.size+' found…';
+         const d=await api('/api/products/find',{store,term:query,live:online,offset:seen.size});
+         if(id!==token||!content.isConnected)return;
+         for(const r of d.rows){
+           if(!r.sku||seen.has(r.sku))throw Error('Results changed or repeated. Refine your search.');
+           seen.set(r.sku,r);
+         }
+         if(!d.more||!d.rows.length)break;
+       }
+       if(seen.size)groups.push({store,rows:[...seen.values()]});
+     }catch(e){if(id!==token)return;errors.push(h('p',{class:'err'},store+' excluded · '+e.message))}
+   }
+   const rows=groups.flatMap(g=>g.rows);
+   message.replaceChildren(h('p',{},rows.length+' matches across '+groups.length+' of '+names.length+' stores'),...errors);
+   if(!rows.length)return;
+   const del=h('button',{class:'btn red',disabled:true},'Review deletion'),count=h('b',{class:'grow'});
+   function toggle(list,label){
+     const box=h('input',{type:'checkbox',onchange:()=>{list.forEach(r=>r.box.checked=box.checked);update()}});
+     return {box,label:h('label',{class:'row'},box,label)};
+   }
+   const all=toggle(rows,'Select all ('+rows.length+')');
+   footer.append(all.label,count,del);
+   for(const g of groups){
+     g.toggle=toggle(g.rows,g.store+' · '+g.rows.length);
+     results.append(h('h3',{},g.toggle.label));
+     for(const r of g.rows){
+       r.box=h('input',{type:'checkbox',onchange:update});
+       results.append(h('label',{class:'item'},r.box,h('div',{class:'grow'},h('b',{},r.name||r.sku),h('div',{class:'mono'},r.sku+' · '+(r.opc||'Check OPC at review'))),h('small',{},'Stock '+fmt(r.stock))));
      }
-     del.onclick=async()=>{
-       if(del.disabled)return;
-       const requested=[...picked].map(({sku,opc})=>({sku,opc}));
-       del.disabled=true;
-       results.inert=true;
-       message.textContent='Checking selected listings on OnBuy…';
-       let review;
+   }
+   function update(){
+     function sync(box,list){
+       const n=list.filter(r=>r.box.checked).length;
+       box.checked=n===list.length;box.indeterminate=n>0&&n<list.length;return n;
+     }
+     const n=sync(all.box,rows);
+     groups.forEach(g=>sync(g.toggle.box,g.rows));
+     count.textContent=n+' selected';del.disabled=!n;
+   }
+   update();
+   del.onclick=()=>review(groups.map(g=>({store:g.store,items:g.rows.filter(r=>r.box.checked).map(({sku,opc})=>({sku,opc}))})).filter(g=>g.items.length));
+ }
+ function* batches(groups){
+   for(const {store,items} of groups)
+     for(let i=0;i<items.length;i+=20)yield {store,items:items.slice(i,i+20).map(({sku,opc})=>({sku,opc}))};
+ }
+ async function review(groups){
+   const ready=new Map(),skipped=[],total=groups.reduce((n,g)=>n+g.items.length,0);
+   let checked=0;
+   content.replaceChildren(message,restart('Cancel'));
+   for(const batch of batches(groups)){
+     if(!content.isConnected)return;
+     const name=batch.store;
+     message.textContent='Checking '+name+' · '+checked+' of '+total+' reviewed';
+     try{
+       const d=await api('/api/products/review',batch);
+       if(d.items.length){
+         if(!ready.has(name))ready.set(name,[]);
+         ready.get(name).push(...d.items);
+       }
+       for(const [sku,why] of Object.entries(d.blocked))skipped.push(h('p',{class:'err'},name+' · '+sku+' · '+why));
+     }catch(e){skipped.push(h('p',{class:'err'},name+' · '+batch.items.length+' skipped · '+e.message))}
+     checked+=batch.items.length;
+   }
+   const approved=Array.from(ready,([store,items])=>({store,items})),n=approved.reduce((a,g)=>a+g.items.length,0);
+   content.replaceChildren(h('h2',{},n+' of '+total+' ready for deletion'),...skipped);
+   if(!n){content.append(restart('Search again'));return}
+   content.append(h('p',{class:'err'},'Only the listings below will be deleted from OnBuy. This cannot be undone here.'));
+   for(const g of approved){
+     const detail=h('details',{open:n<=20},h('summary',{},g.store+' · '+g.items.length+' listings'));
+     for(const r of g.items)detail.append(h('p',{class:'mono'},r.sku+' · '+r.opc+' · '+r.name));
+     content.append(detail);
+   }
+   const phrase=approved.length===1?'DELETE '+approved[0].store:'DELETE '+n+' FROM '+approved.length+' STORES';
+   const typed=h('input',{placeholder:phrase,'aria-label':'Confirm deletion',autocomplete:'off',style:'width:100%'});
+   const commit=h('button',{class:'btn red',disabled:true},'Delete from OnBuy');
+   typed.oninput=()=>commit.disabled=typed.value.trim()!==phrase;
+   content.append(h('p',{},'Type ',h('b',{},phrase),' to confirm.'),typed,h('p',{class:'row'},restart('Cancel'),commit));
+   commit.onclick=async()=>{
+     if(typed.value.trim()!==phrase||commit.disabled)return;
+     commit.disabled=typed.disabled=true;
+     let stopped=false,processed=0,deleted=0;
+     const report=h('div'),stop=h('button',{class:'btn ghost',onclick:()=>{stopped=true;stop.disabled=true;stop.textContent='Stopping…'}},'Stop after current batch');
+     content.replaceChildren(message,h('p',{},'Keep this window open. Closing stops future batches.'),stop,report);
+     for(const batch of batches(approved)){
+       if(stopped||!content.isConnected||content.closest('.ov.out'))break;
+       const name=batch.store;
+       message.textContent='Deleting from '+name+' · '+processed+' of '+n+' processed';
        try{
-         review=await api('/api/products/review',{store:name,items:requested});
-       }catch(e){if(id===token)message.textContent=e.message;return}
-       finally{del.disabled=false;results.inert=false}
-       if(id!==token)return;
-       const items=review.items.map(({sku,opc})=>({sku,opc}));
-       const skipped=Object.entries(review.blocked).map(([sku,why])=>h('p',{class:'err'},sku+' · '+why));
-       if(!items.length){message.replaceChildren('Nothing to delete.',...skipped);return}
-       const phrase='DELETE '+name;
-       const typed=h('input',{placeholder:phrase,'aria-label':'Confirm deletion',autocomplete:'off',style:'width:100%'});
-       const commit=h('button',{class:'btn red',disabled:true},'Delete from OnBuy');
-       typed.oninput=()=>commit.disabled=typed.value.trim()!==phrase;
-       content.replaceChildren(h('h2',{},name+' · '+items.length+' selected'),h('p',{class:'err'},'This deletes the following live store listings. It cannot be undone here.'),
-         ...skipped, ...review.items.map(r=>h('p',{class:'mono'},r.sku+' · '+r.opc+' · '+r.name)),h('p',{},'Type ',h('b',{},phrase),' to confirm.'),typed,h('p',{class:'row'},h('button',{class:'btn ghost',onclick:()=>{dialog.close();manageListings()}},'Cancel'),commit));
-       commit.onclick=async()=>{
-         if(typed.value.trim()!==phrase||commit.disabled)return;
-         commit.disabled=typed.disabled=true;
-         content.replaceChildren(h('p',{},'Verifying the selected SKUs with OnBuy…'));
-         try{
-           const r=await api('/api/products/delete',{store:name,items,confirm:typed.value.trim()});
-           content.replaceChildren(h('h2',{},name+' · '+r.deleted.length+' verified deleted · '+Object.keys(r.failed).length+' unresolved'),...r.deleted.map(x=>h('p',{class:'mono'},x+' · Deleted')),...Object.entries(r.failed).map(([x,e])=>h('p',{class:'err'},x+' · '+e)));
-           content.append(h('button',{class:'btn ghost',onclick:()=>{dialog.close();manageListings()}},'Search again'));
-           if(r.deleted.length&&location.hash==='#prod')go('prod');
-         }catch(e){content.replaceChildren(h('p',{class:'err'},e.message+' Check Activity and OnBuy before retrying.'))}
-       };
-     };
-   }catch(e){if(id===token)message.textContent=e.message}
+         const r=await api('/api/products/delete',{...batch,confirm:'DELETE '+name});
+         deleted+=r.deleted.length;
+         report.append(h('h3',{},name+' · '+r.deleted.length+' removed in this batch'));
+         for(const sku of r.deleted)report.append(h('div',{class:'mono'},sku+' · Deleted'));
+         for(const [sku,e] of Object.entries(r.failed))report.append(h('p',{class:'err'},sku+' · '+e));
+       }catch(e){
+         report.append(h('p',{class:'err'},name+' · '+e.message+' Check Activity and OnBuy before retrying.'));
+         stopped=true;
+       }
+       processed+=batch.items.length;
+     }
+     message.textContent=deleted+' verified deleted · '+(processed-deleted)+' unresolved · '+(n-processed)+' not attempted';
+     stop.replaceWith(h('p',{class:'row'},download(),restart('Search again')));
+     if(deleted&&location.hash==='#prod')go('prod');
+   };
  }
 }
 
