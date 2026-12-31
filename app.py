@@ -42,26 +42,50 @@ app.config.update(MAX_CONTENT_LENGTH=4 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=Tr
                   SESSION_COOKIE_SECURE=bool(DB_URL), PERMANENT_SESSION_LIFETIME=12 * 3600)
 
 # ---------- database (Postgres on Vercel, SQLite on your own computer) ----------
-# Reuse a single connection during module initialisation on serverless cold starts.
-_setup_db=None
+# Connections are kept open and reused: opening a new one for every query is slow.
+_idle=[]
 if DB_URL:
     import psycopg
     from psycopg.rows import dict_row
-    _setup_db=psycopg.connect(DB_URL,row_factory=dict_row,autocommit=True)
+
+def _connect():
+    # prepare_threshold=None keeps transaction poolers (Supabase, PgBouncer) working on reused connections.
+    return psycopg.connect(DB_URL,row_factory=dict_row,autocommit=True,prepare_threshold=None,connect_timeout=10)
+
+def _checkout():
+    try: c,used=_idle.pop()
+    except IndexError: return _connect()
+    if time.time()-used>30:   # the server may have dropped an idle connection
+        try: c.execute("select 1")
+        except Exception:
+            c.close(); return _connect()
+    return c
+
+def _checkin(c):
+    if c.closed or c.broken or len(_idle)>=8: c.close()
+    else: _idle.append((c,time.time()))
 
 def q(sql, args=(), one=False, many=False):
     if DB_URL:
-        c, sql = _setup_db or psycopg.connect(DB_URL, row_factory=dict_row), sql.replace("?", "%s")
+        c, sql = _checkout(), sql.replace("?", "%s")
+        try:
+            cur = c.cursor()
+            if many:
+                with c.transaction(): cur.executemany(sql, args)
+            else: cur.execute(sql, args)
+            rows = [dict(r) for r in cur.fetchall()] if cur.description else []
+        finally:
+            _checkin(c)
     else:
-        c = sqlite3.connect(P("stock.db")); c.row_factory = sqlite3.Row
-    try:
-        cur = c.cursor()
-        cur.executemany(sql, args) if many else cur.execute(sql, args)
-        rows = [dict(r) for r in cur.fetchall()] if cur.description else []
-        if c is not _setup_db: c.commit()
-        return (rows[0] if rows else None) if one else rows
-    finally:
-        if c is not _setup_db: c.close()
+        c = sqlite3.connect(P("stock.db"), timeout=20); c.row_factory = sqlite3.Row
+        try:
+            cur = c.cursor()
+            cur.executemany(sql, args) if many else cur.execute(sql, args)
+            rows = [dict(r) for r in cur.fetchall()] if cur.description else []
+            c.commit()
+        finally:
+            c.close()
+    return (rows[0] if rows else None) if one else rows
 
 ID = "bigserial" if DB_URL else "integer"
 schema = [
@@ -88,8 +112,10 @@ schema = [
     "create table if not exists otp(email text primary key, code_hash text, exp bigint, tries integer, tok_hash text, tok_exp bigint)",
 ]
 if DB_URL:
-    with _setup_db.pipeline():
-        for ddl in schema: _setup_db.execute(ddl)
+    _c=_checkout()
+    with _c.pipeline():
+        for ddl in schema: _c.execute(ddl)
+    _checkin(_c)
 else:
     for ddl in schema: q(ddl)
 
@@ -645,9 +671,6 @@ def register_publishing(app, q, need, stores, auth, api):
 
 
 advance_listings = register_publishing(app, q, need, NAMES, auth, API)
-if _setup_db is not None:
-    _setup_db.close()
-    _setup_db=None
 
 
 def num(v):
@@ -1293,38 +1316,58 @@ def norm_order(store, o):
             "items": [{"sku": str(x.get("sku") or ""), "name": str(x.get("name") or x.get("product_name") or "")[:90], "qty": x.get("quantity") or x.get("qty") or 1}
                       for x in ps if isinstance(x, dict)][:20]}
 
+ORDER_WORKERS=max(1,int(os.environ.get("ORDER_WORKERS","3")))   # pages downloaded at the same time, per list
+SALES_FULL_TTL=int(os.environ.get("SALES_FULL_TTL","1800"))      # how often all 30 days are downloaded again
+
 def fetch_orders(s, status=None, pages=5, since=None):
-    head, out = auth(s), []
-    for i in range(pages):
-        params = {"site_id": SITE, "limit": 100, "offset": len(out), "sort[created]": "desc"}
+    head = auth(s)
+    def get_page(offset):
+        params = {"site_id": SITE, "limit": 100, "offset": offset, "sort[created]": "desc"}
         params["filter[status]"] = status or "all"
         if since:params["filter[date_from]"]=datetime.fromtimestamp(since,timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        result=call("GET", "/orders", store=s, headers=head, params=params)
+        result=call("GET", "/orders", store=s, headers=dict(head), params=params)
         rows=result["results"]
         if result.get("error") or result.get("success") is False or not isinstance(rows,list):
             raise ValueError("Order download was not confirmed.")
-        total=num((result.get("metadata") or {}).get("total_rows"))
-        if not rows: break
         page=[norm_order(s["name"],o) for o in rows]
         for o in page:
             if not o["id"]: raise ValueError("Order ID missing")
             o["created"]=datetime.fromtimestamp(ts(o["created"]),REPORT_ZONE).isoformat()
-        if out and page[-1]["id"]==out[-1]["id"]:raise ValueError("Repeated order page. Refresh to retry.")
-        out+=page
-        if total is not None and len(out)>=total: break
-        if since and (ts(out[-1]["created"]) or since + 1) < since: break
-    else:
-        if (since or status=="awaiting_dispatch") and (total is None or len(out)<total): raise ValueError("Order range incomplete. Choose a shorter period.")
-    if total is not None and not rows and len(out)<total:
-        raise ValueError("Order download stopped early. Refresh the dashboard.")
+        return page, num((result.get("metadata") or {}).get("total_rows"))
+    out, used, step, total, finished = [], 0, 0, None, False
+    with ThreadPoolExecutor(ORDER_WORKERS) as pool:
+        while not finished and used < pages:
+            if used and step and total is not None:
+                offsets=list(range(len(out), total, step))[:min(ORDER_WORKERS, pages-used)]
+            else:
+                offsets=[len(out)]
+            for page, total in pool.map(get_page, offsets):
+                used+=1
+                if not page:
+                    if total is not None and len(out)<total:
+                        raise ValueError("Order download stopped early. Refresh the dashboard.")
+                    finished=True; break
+                if out and page[-1]["id"]==out[-1]["id"]:raise ValueError("Repeated order page. Refresh to retry.")
+                out+=page
+                if (total is not None and len(out)>=total) or (since and ts(out[-1]["created"])<since):
+                    finished=True; break
+                short=bool(step) and len(page)<step
+                step=step or len(page)
+                if short: break   # the next offsets no longer line up; ask again from here
+    if not finished and (since or status=="awaiting_dispatch") and (total is None or len(out)<total):
+        raise ValueError("Order range incomplete. Choose a shorter period.")
     return list({o["id"]:o for o in out}.values())
 
-def cached(key, fn, ttl=180, refresh=False):
+class NotSaved(Exception): pass
+
+def snapshot(key, fetch, ttl, refresh=False, saved=False):
+    """-> (time fetched, rows). saved=True only reads what is stored and never contacts OnBuy."""
     r = q("select ts, data from ordcache where k=?", (key,), one=True)
-    if r and not refresh and r["ts"] > NOW() - ttl: return json.loads(r["data"])
-    data = fn()
-    q("insert into ordcache values(?,?,?) on conflict(k) do update set ts=excluded.ts, data=excluded.data", (key, NOW(), json.dumps(data)))
-    return data
+    if r and (saved or (not refresh and r["ts"] > NOW() - ttl)): return r["ts"], json.loads(r["data"])
+    if saved: raise NotSaved()
+    started, data = NOW(), fetch()
+    q("insert into ordcache values(?,?,?) on conflict(k) do update set ts=excluded.ts, data=excluded.data", (key, started, json.dumps(data)))
+    return started, data
 
 STATUS = {"partial": "partially_dispatched", "dispatched": "dispatched", "complete": "complete", "cancelled": "cancelled"}
 def order_day(o):
@@ -1336,28 +1379,53 @@ def sale_pence(o):
     amount=Decimal(o["total"].replace("£","").replace(",","").strip())
     return int((amount*100).quantize(Decimal("1"),rounding=ROUND_HALF_UP))
 
-def waiting_orders(s,refresh):
-    return cached(s["name"]+"|dispatch-v3",lambda:fetch_orders(s,"awaiting_dispatch",200),refresh=refresh)
+def waiting_orders(s,refresh=False,saved=False):
+    return snapshot(s["name"]+"|dispatch-v3",lambda:fetch_orders(s,"awaiting_dispatch",200),180,refresh,saved)
 
-def recent_orders(s,today,refresh):
-    start=today-timedelta(days=29)
-    cutoff=datetime.combine(start,datetime.min.time(),REPORT_ZONE).timestamp()
-    return cached(s["name"]+"|sales-v3|"+str(today)+"|"+str(REPORT_ZONE),
-                  lambda:fetch_orders(s,None,200,cutoff),refresh=refresh)
+def day_start(day):
+    return datetime.combine(day,datetime.min.time(),REPORT_ZONE).timestamp()
 
-def order_list(s,tab,refresh):
+def recent_orders(s,today,refresh=False,saved=False):
+    """30 days of orders. The full download is rare; today and yesterday are fetched often and laid over it."""
+    name=s["name"]+"|"+str(REPORT_ZONE)
+    full_key,new_key="sales-v4|"+name,"sales-new-v4|"+name
+    full=snapshot(full_key,lambda:fetch_orders(s,None,200,day_start(today-timedelta(days=29))),SALES_FULL_TTL,False,saved)
+    parts=[full]
+    if saved:
+        try: parts.append(snapshot(new_key,None,0,saved=True))
+        except NotSaved: pass
+    elif refresh or full[0]<=NOW()-180:
+        parts.append(snapshot(new_key,lambda:fetch_orders(s,None,200,day_start(today-timedelta(days=1))),180,refresh))
+    parts.sort(key=lambda p:p[0])   # newer copies of an order replace older ones
+    merged={o["id"]:o for _,rows in parts for o in rows}
+    return parts[-1][0],sorted(merged.values(),key=lambda o:ts(o["created"]),reverse=True)
+
+def order_list(s,tab,refresh=False,saved=False):
     now=NOW()
     today=datetime.fromtimestamp(now,REPORT_ZONE).date()
     if tab in ("awaiting","priority","ypriority"):
-        rows=waiting_orders(s,refresh)
-        if tab=="priority": return [o for o in rows if ts(o["created"])<now-86400]
-        if tab=="ypriority": return [o for o in rows if order_day(o)==today-timedelta(days=1)]
-        return rows
-    if tab in ("today","yesterday","last24"):
-        rows=recent_orders(s,today,refresh)
-        if tab=="last24": return [o for o in rows if now-86400<=ts(o["created"])<=now]
-        return [o for o in rows if order_day(o)==today-timedelta(days=int(tab=="yesterday"))]
-    return cached(s["name"]+"|v3|"+tab,lambda:fetch_orders(s,STATUS[tab],1),refresh=refresh)
+        at,rows=waiting_orders(s,refresh,saved)
+        if tab=="priority": rows=[o for o in rows if ts(o["created"])<now-86400]
+        if tab=="ypriority": rows=[o for o in rows if order_day(o)==today-timedelta(days=1)]
+    elif tab in ("today","yesterday","last24"):
+        at,rows=recent_orders(s,today,refresh,saved)
+        if tab=="last24": rows=[o for o in rows if now-86400<=ts(o["created"])<=now]
+        else: rows=[o for o in rows if order_day(o)==today-timedelta(days=int(tab=="yesterday"))]
+    else:
+        at,rows=snapshot(s["name"]+"|v3|"+tab,lambda:fetch_orders(s,STATUS[tab],1),180,refresh,saved)
+    return at,rows
+
+def stores_for(job, stores, saved):
+    """Run job for every store. A store with nothing saved yet is marked pending."""
+    def one(s):
+        try: return job(s)
+        except NotSaved: return {"pending":True}
+    if not saved: return each_store(one,stores)
+    out=[]   # saved data is only database reads, so no threads are needed
+    for s in stores:
+        try: out.append({"store":s["name"],**one(s)})
+        except Exception as e: out.append({"store":s["name"],"error":str(e)[:200]})
+    return out
 
 @app.get("/api/orders")
 @need(page="orders")
@@ -1365,17 +1433,25 @@ def orders():
     tab,name=request.args.get("tab","awaiting"),request.args.get("store","")
     if tab not in STATUS and tab not in ("awaiting","priority","last24","ypriority","today","yesterday"):
         return jsonify(error="Unknown tab"),400
-    refresh=bool(request.args.get("refresh"))
-    res=each_store(lambda s:{"orders":order_list(s,tab,refresh)},[s for s in STORES if not name or s["name"]==name])
+    refresh,saved=bool(request.args.get("refresh")),bool(request.args.get("saved"))
+    def job(s):
+        at,rows=order_list(s,tab,refresh,saved)
+        return {"at":at,"orders":rows}
+    res=stores_for(job,[s for s in STORES if not name or s["name"]==name],saved)
     rows=sorted([o for r in res for o in r.get("orders",[])],key=lambda o:ts(o["created"]),reverse=True)
-    return jsonify(orders=rows,errors={r["store"]:r["error"] for r in res if "error" in r})
+    return jsonify(orders=rows,errors={r["store"]:r["error"] for r in res if "error" in r},
+                   pending=[r["store"] for r in res if r.get("pending")],
+                   at=when(min((r["at"] for r in res if "at" in r),default=0)))
 
-def sales_summary(s,now,refresh):
+def sales_summary(s,now,refresh=False,saved=False):
     today=datetime.fromtimestamp(now,REPORT_ZONE).date()
     yesterday=today-timedelta(days=1)
     daily={}
     totals=dict(today=0,yesterday=0,week=0,month=0,last24=0,revenue24=0)
-    for o in recent_orders(s,today,refresh):
+    with ThreadPoolExecutor(1) as side:   # waiting orders download alongside the sales
+        waiting=side.submit(waiting_orders,s,refresh,saved)
+        at,recent=recent_orders(s,today,refresh,saved)
+    for o in recent:
         placed=ts(o["created"])
         day=order_day(o)
         age=(today-day).days
@@ -1393,13 +1469,16 @@ def sales_summary(s,now,refresh):
         d["sales"]+=value
         d["waiting"]+=int(o["status"].lower().replace(" ","_")=="awaiting_dispatch")
     try:
-        aw=waiting_orders(s,refresh)
+        waited_at,aw=waiting.result()
+        at=min(at,waited_at)
         yp=[o for o in aw if order_day(o)==yesterday]
         totals.update(awaiting=len(aw),priority=sum(ts(o["created"])<now-86400 for o in aw),
                       ypriority=len(yp),awaitingValue=sum(map(sale_pence,aw)),priorityValue=sum(map(sale_pence,yp)))
+    except NotSaved:
+        raise
     except Exception as exc:
         totals["dispatchError"]=str(exc)[:180]
-    return dict(daily=daily,**totals)
+    return dict(daily=daily,at=at,**totals)
 
 @app.get("/api/orders/summary")
 @app.get("/api/performance")
@@ -1407,27 +1486,25 @@ def sales_summary(s,now,refresh):
 def performance():
     days=num(request.args.get("days"))
     if days not in (1,7,30):days=7
-    now,refresh=NOW(),bool(request.args.get("refresh"))
+    now=NOW()
+    refresh,saved=bool(request.args.get("refresh")),bool(request.args.get("saved"))
     today=datetime.fromtimestamp(now,REPORT_ZONE).date()
     dates=[str(today-timedelta(days=i)) for i in reversed(range(days))]
-    # Read the small daily aggregates for every store in one query.
-    prefix=f"totals-v1|{REPORT_ZONE}|"
-    keys={prefix+s["name"]:s["name"] for s in STORES}
-    hits={}
-    if keys and not refresh:
-        for r in q("select k,data,ts from ordcache where k in ("+",".join("?" for _ in keys)+")",list(keys)):
-            if r["ts"]>=now-120 and datetime.fromtimestamp(r["ts"],REPORT_ZONE).date()==today:
-                hits[keys[r["k"]]]=json.loads(r["data"])
-    missing=[s for s in STORES if s['name'] not in hits]
-    fresh=each_store(lambda s:sales_summary(s,now,refresh),missing) if missing else []
-    saved=[(prefix+r['store'],now,json.dumps(r)) for r in fresh if not r.get('error') and not r.get('dispatchError')]
-    if saved:
-        q("insert into ordcache values(?,?,?) on conflict(k) do update set ts=excluded.ts,data=excluded.data",saved,many=True)
-    hits.update({r['store']:r for r in fresh})
-    data=[hits[s["name"]] for s in STORES]
+    data=stores_for(lambda s:sales_summary(s,now,refresh,saved),STORES,saved)
     for r in data:
         if "daily" in r:r["daily"]={k:v for k,v in r["daily"].items() if k in dates}
-    return jsonify(days=dates,zone=str(REPORT_ZONE),stores=data)
+    return jsonify(days=dates,zone=str(REPORT_ZONE),stores=data,
+                   at=when(min((r["at"] for r in data if "at" in r),default=0)))
+
+@app.get("/api/cron/orders")   # call every few minutes so the pages always have recent data saved
+def cron_orders():
+    key = os.environ.get("CRON_SECRET", "")
+    if not key or not hmac.compare_digest(request.headers.get("Authorization", "").encode(), ("Bearer " + key).encode()):
+        return jsonify(error="Unauthorized"), 401
+    def job(s):
+        r=sales_summary(s,NOW())
+        return {k:r[k] for k in ("awaiting","today","dispatchError") if k in r}
+    return jsonify(each_store(job,STORES))
 
 @app.get("/api/listing-activity")
 @need(page="act")
