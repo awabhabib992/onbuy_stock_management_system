@@ -368,16 +368,14 @@ async function dash(){
   const categories=api('/api/category-stats').then(rows=>rows.map(r=>({...r,out:Number(r.out_count)}))).catch(()=>[]);
   refresh.disabled=true;refresh.textContent='Refreshing…';
   try{
-    const url='/api/performance?days='+range.value;
-    const fresh=api(url+(force?'&refresh=1':''));fresh.catch(()=>{});
-    const s=await stat;
+    const [s,data]=await Promise.all([stat,api('/api/performance?days='+range.value+(force?'&refresh=1':''))]);
     if(id!==latest||!s)return;
-    let a=[],cat=[],data=null,updating=true;
+    let a=[],cat=[];
     const draw=()=>{
       const rows=s.stores.filter(r=>!filter.value||filter.value===r.store).map(r=>{
         const d=data.stores.find(x=>x.store===r.store);
         const sum=k=>Object.values(d.daily||{}).reduce((n,v)=>n+v[k],0);
-        return {...r,...d,at:undefined,sales:sum('sales'),orders:sum('orders'),waiting:sum('waiting')}
+        return {...r,...d,sales:sum('sales'),orders:sum('orders'),waiting:sum('waiting')}
       });
       const total=k=>rows.reduce((n,r)=>n+r[k],0),orders=total('orders'),sales=total('sales'),n=total('total'),out=total('out_now'),pct=n?Math.round((n-out)*100/n):0;
       const card=(key,title,value,sub,color)=>h('div',{class:'card metric',style:'--accent:'+color},h('div',{class:'row'},h('span',{class:'metricIcon'},ic(ICONS[key])),title),h('strong',{},value),h('small',{},sub));
@@ -387,19 +385,11 @@ async function dash(){
       const charts=h('div',{class:'graphs'},h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow'},'Performance'),mode),trend(data.days,series,currency)),
        h('div',{class:'card'},h('h2',{},'Stock health'),h('div',{class:'wheel',style:'--pct:'+pct+'%'},h('div',{},h('strong',{},n?pct+'%':'—'),h('small',{},'In stock'))),
        ...[['In stock',n-out],['Out of stock',out],['Stocked in today',total('in_today')],['Stocked out today',total('out_today')]].map(([t,v])=>h('div',{class:'lineStat'},t,h('b',{},fmt(v))))));
-      const stores=h('div',{class:'card scroll'},h('h2',{},'Store performance'),h('table',{},h('tr',{},...['Store','Orders','Sales','Awaiting','Variations','Out','Last sync'].map(t=>h('th',{},t))),rows.map(r=>h('tr',{class:'clickRow',onclick:()=>storeSheet(r.store)},h('td',{},h('b',{},r.store)),...[r.error||r.pending?'—':fmt(r.orders),r.error||r.pending?'—':pounds(r.sales),r.error||r.pending?'—':fmt(r.waiting),fmt(r.total),fmt(r.out_now),r.loaded_at||'Not synced'].map(t=>h('td',{},t))))));
-      const waitingFor=rows.filter(r=>r.pending).map(r=>r.store);
-      body.replaceChildren(h('p',{class:'mute','aria-live':'polite'},(data.at?'Orders as of '+data.at:'')+(updating?' · Updating from OnBuy…':'')+(waitingFor.length?' · Not in totals yet: '+waitingFor.join(', '):'')),...rows.filter(r=>r.error).map(r=>h('p',{class:'err'},r.store+' excluded from order totals · '+r.error)),salesCards(data,rows),top,charts,stores,...(!filter.value?[chartCard(s,cat)]:[]),h('div',{class:'card'},h('h2',{},'Recent stock changes today'),actTable(a.filter(r=>!filter.value||r.store===filter.value))));
+      const stores=h('div',{class:'card scroll'},h('h2',{},'Store performance'),h('table',{},h('tr',{},...['Store','Orders','Sales','Awaiting','Variations','Out','Last sync'].map(t=>h('th',{},t))),rows.map(r=>h('tr',{class:'clickRow',onclick:()=>storeSheet(r.store)},h('td',{},h('b',{},r.store)),...[r.error?'—':fmt(r.orders),r.error?'—':pounds(r.sales),r.error?'—':fmt(r.waiting),fmt(r.total),fmt(r.out_now),r.loaded_at||'Not synced'].map(t=>h('td',{},t))))));
+      body.replaceChildren(...rows.filter(r=>r.error).map(r=>h('p',{class:'err'},r.store+' excluded from order totals · '+r.error)),salesCards(data,rows),top,charts,stores,...(!filter.value?[chartCard(s,cat)]:[]),h('div',{class:'card'},h('h2',{},'Recent stock changes today'),actTable(a.filter(r=>!filter.value||r.store===filter.value))));
     };
-    const show=d=>{data=d;filter.onchange=draw;draw()};
-    Promise.all([activity,categories]).then(x=>{[a,cat]=x;if(id===latest&&data)draw()});
-    if(!force){
-      const old=await api(url+'&saved=1').catch(()=>null);
-      if(id!==latest)return;
-      if(old&&old.stores.some(x=>!x.pending&&!x.error))show(old);
-    }
-    try{const d=await fresh;if(id!==latest)return;updating=false;show(d)}
-    catch(e){if(data){updating=false;draw()}throw e}
+    filter.onchange=draw;draw();
+    [a,cat]=await Promise.all([activity,categories]);if(id===latest)draw();
   }catch(e){if(id===latest){if(sales.isConnected)sales.textContent=e.message;else toast(e.message,'err')}}
   finally{if(id===latest){refresh.disabled=false;refresh.textContent='Refresh'}}
  }
@@ -474,7 +464,7 @@ function stockView(){
  h('div',{class:'stockActions row'},count,qty,submit,zero))
 }
 function salesCards(data,rows){
- const ok=rows.filter(x=>!x.error&&!x.pending),dispatch=ok.filter(x=>!x.dispatchError);
+ const ok=rows.filter(x=>!x.error),dispatch=ok.filter(x=>!x.dispatchError);
  const val=(key,money=true,items=ok)=>items.length?(money?pounds:fmt)(items.reduce((n,r)=>n+r[key],0)):'—';
  const metric=(label,value,desc)=>h('div',{},h('small',{},label),h('strong',{},value),desc?h('small',{},desc):null);
  return h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow'},'Sales & dispatch'),h('small',{},data.zone+' · GBP')),
@@ -730,39 +720,24 @@ async function ordersView(){
       h('td',{class:'mono'},o.items.slice(0,2).map(i=>i.sku+' ×'+i.qty).join(', ')+(o.items.length>2?' +'+(o.items.length-2):'')),h('td',{},o.total)))):h('p',{class:'mute'},'No orders in this view.')))};
   const drawTabs=()=>tabs.replaceChildren(...TABS.map(([k,l])=>h('button',{class:'chip'+(k===tab?' on':''),title:k==='priority'?'Undispatched for more than 24 hours':'',onclick:()=>{tab=k;store('ord:tab',k);drawTabs();load()}},l)));
   let orderToken=0;
-  async function load(refresh){const token=++orderToken;store('ord:store',stSel.value);rows=[];list.replaceChildren(h('p',{class:'mute'},'Loading orders…'));
-    const url='/api/orders?tab='+tab+'&store='+encodeURIComponent(stSel.value);
-    const draw=(d,updating)=>{list.replaceChildren(h('p',{class:'mute','aria-live':'polite'},(d.at?'As of '+d.at:'')+(updating?' · Updating from OnBuy…':'')));const e=Object.entries(d.errors||{});
-      if(e.length)list.append(h('div',{class:'card'},h('b',{class:'err'},'Some stores could not be read'),...e.map(([s,m])=>h('div',{class:'mute',style:'font-size:13px'},s+': '+m))));show()};
-    let old=null;
-    if(!refresh){old=await api(url+'&saved=1').catch(()=>null);if(token!==orderToken)return;
-      if(old&&(old.orders.length||!old.pending.length)){rows=old.orders;draw(old,true)}}
-    try{const d=await api(url+(refresh?'&refresh=1':''));if(token!==orderToken)return;
-      const failed=Object.keys(d.errors||{});rows=d.orders.concat((old?old.orders:[]).filter(o=>failed.includes(o.store)));draw(d,false)}
-    catch(e){if(token!==orderToken)return;if(rows.length){draw(old,false);toast(e.message,'err')}else list.replaceChildren(h('p',{class:'err'},e.message))}}
+  async function load(refresh){const token=++orderToken;store('ord:store',stSel.value);list.replaceChildren(h('p',{class:'mute'},'Loading orders from OnBuy…'));
+    try{const d=await api('/api/orders?tab='+tab+'&store='+encodeURIComponent(stSel.value)+(refresh?'&refresh=1':''));if(token!==orderToken)return;rows=d.orders;list.replaceChildren();const e=Object.entries(d.errors||{});
+      if(e.length)list.append(h('div',{class:'card'},h('b',{class:'err'},'Some stores could not be read'),...e.map(([s,m])=>h('div',{class:'mute',style:'font-size:13px'},s+': '+m))));show()}catch(e){list.replaceChildren(h('p',{class:'err'},e.message))}}
   let summary,version=0;
   function paint(){
     if(!summary)return;
-    const rows=summary.stores.filter(x=>!stSel.value||x.store===stSel.value),no=r=>r.error||r.pending;
-    sum.replaceChildren(h('p',{class:'mute'},(summary.at?'Totals as of '+summary.at:'')+(summary.updating?' · Updating from OnBuy…':'')),salesCards(summary,rows),h('div',{class:'card scroll'},h('table',{},h('tr',{},...['Store','Undispatched','Yesterday priority','Today','Yesterday','7 days','30 days'].map(t=>h('th',{},t))),
-    rows.map(r=>h('tr',{class:'clickRow',onclick:()=>{stSel.value=r.store;stSel.onchange()}},h('td',{},r.store),...[r.awaiting,r.ypriority,...['today','yesterday','week','month'].map(k=>no(r)?'—':pounds(r[k]))].map(v=>h('td',{},String(v??'—'))))))))
-  }
-  async function savedSum(){
-    try{const d=await api('/api/orders/summary?saved=1');if(!summary&&d.stores.some(x=>!x.pending&&!x.error)){summary={...d,updating:true};paint()}}catch{}
+    const rows=summary.stores.filter(x=>!stSel.value||x.store===stSel.value);
+    sum.replaceChildren(salesCards(summary,rows),h('div',{class:'card scroll'},h('table',{},h('tr',{},...['Store','Undispatched','Yesterday priority','Today','Yesterday','7 days','30 days'].map(t=>h('th',{},t))),
+    rows.map(r=>h('tr',{class:'clickRow',onclick:()=>{stSel.value=r.store;stSel.onchange()}},h('td',{},r.store),...[r.awaiting,r.ypriority,...['today','yesterday','week','month'].map(k=>r.error?'—':pounds(r[k]))].map(v=>h('td',{},String(v??'—'))))))))
   }
   async function loadSum(refresh){
     const id=++version;
-    if(summary){summary.updating=true;paint()}else sum.replaceChildren(h('p',{class:'mute'},'Loading sales and dispatch…'));
+    sum.replaceChildren(h('p',{class:'mute'},'Loading sales and dispatch…'));
     try{const data=await api('/api/orders/summary'+(refresh?'?refresh=1':''));if(id!==version)return;summary=data;paint()}
-    catch(e){if(id!==version)return;if(summary){summary.updating=false;paint();toast(e.message,'err')}else sum.replaceChildren(h('p',{class:'err'},e.message))}
+    catch(e){sum.replaceChildren(h('p',{class:'err'},e.message))}
   }
   stSel.onchange=()=>{paint();load()};qb.oninput=show;drawTabs();
-  async function refreshAll(force){
-    if(force){await loadSum(true);load(['partial','dispatched','complete','cancelled'].includes(tab));return}
-    savedSum();
-    await load();   // the order list first; the totals then reuse its download
-    loadSum();
-  }
+  async function refreshAll(force){await loadSum(force);load(force&&['partial','dispatched','complete','cancelled'].includes(tab))}
   refreshAll(false);
   return h('div',{},h('div',{class:'top'},h('div',{},h('h1',{},'Orders'),h('div',{class:'mute'},'Every store’s orders from OnBuy, in one place')),h('button',{class:'btn ghost',onclick:()=>{refreshAll(true)}},'Refresh from OnBuy')),sum,
     h('div',{class:'card'},h('div',{class:'row'},stSel,qb),tabs),list)}
@@ -1020,11 +995,25 @@ try {
   const stored = JSON.parse(localStorage.getItem(storageKey));
   if (stored) {
     state = stored;
+    // Preserve existing drafts without interpreting their variation labels.
+    for (const a of state.manualMeasures ? [] : state.a) {
+      if (a.unit || a.width || a.length) {
+        if (a.width && !('widthUnit' in a)) a.widthUnit = a.unit || 'cm';
+        if (a.length && !('lengthUnit' in a)) a.lengthUnit = a.unit || 'cm';
+      }
+      if (state.depth && a.height == null) {
+        a.height = state.depth;
+        a.heightUnit = 'mm';
+      }
+      delete a.unit;
+    }
+    delete state.depth;
     if (!state.imageVersion && state.imageMode === 'shared') state.galleryMode = 'shared';
     step = state.step;
   }
 } catch {}
 function save() {
+  state.manualMeasures = true;
   state.imageVersion = 2;
   state.step = step;
   try {
@@ -1093,10 +1082,10 @@ function makePayload() {
     }
     detail(274, technicalColour(pair));
     detail(11, s.material);
-    detail(1, a.width, 'cm');
-    detail(2, a.length, 'cm');
+    detail(1, a.width, a.widthUnit);
+    detail(2, a.length, a.lengthUnit);
     detail(145, effective(pair, 'weight'), 'kg');
-    detail(3, s.depth, 'mm');
+    detail(3, a.height, a.heightUnit);
     return {
       product_codes: [trim(v.ean)],
       variant_1: { name: trim(a.name) },
@@ -1346,12 +1335,10 @@ function table(headers, rows) {
     ),
   );
 }
-function dimensions(a) {
-  const m = trim(a.name).match(/^(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:cm\b|$)/i);
-  if (m) {
-    a.width = m[1];
-    a.length = m[2];
-  }
+const sizeUnits = ['cm', 'in', 'mm'];
+function sizeUnit(value) {
+  const u = trim(value).toLowerCase();
+  return ['inch', 'inches', '"', '″', '”'].includes(u) ? 'in' : u;
 }
 function variations() {
   const s = state;
@@ -1364,7 +1351,6 @@ function variations() {
       if (options.length === 1 && !trim(options[0].name) && names.length) options.splice(0);
       for (const value of names) {
         const o = option(value);
-        if (isA) dimensions(o);
         options.push(o);
       }
       render();
@@ -1420,15 +1406,18 @@ function variations() {
       remove.ariaLabel = 'Remove ' + name;
       const cols = [n];
       if (isA) {
-        const w = input(o, 'width', '—', decimal),
-          l = input(o, 'length', '—', decimal);
-        n.onchange = () => {
-          dimensions(o);
-          w.value = o.width || '';
-          l.value = o.length || '';
-          changed();
-        };
-        cols.push(input(o, 'price', '0.00', decimal), input(o, 'weight', 'kg', decimal), w, l);
+        cols.push(input(o, 'price', '0.00', decimal), input(o, 'weight', 'kg', decimal));
+        for (const label of ['Length','Width','Height']) {
+          const key = label.toLowerCase(), unitKey = key + 'Unit';
+          const value = input(o, key, 'Optional', decimal);
+          value.ariaLabel = label + ' ' + (i + 1);
+          const unit = select([['','Unit'], ...sizeUnits.map(u => [u,u])], o[unitKey] || '', u => {
+            o[unitKey] = u;
+            changed();
+          });
+          unit.ariaLabel = label + ' unit ' + (i + 1);
+          cols.push(div('measureField', value, unit));
+        }
       } else cols.push(input(o, 'colour', /^colou?r$/i.test(name) ? 'Same as ' + name : 'Optional'));
       return [...cols, remove];
     });
@@ -1438,7 +1427,7 @@ function variations() {
         [
           name,
           isA ? 'Price (£)' : 'Technical colour',
-          ...(isA ? ['Weight (kg)', 'Width (cm)', 'Length (cm)'] : []),
+          ...(isA ? ['Weight (kg)', 'Length', 'Width', 'Height'] : []),
           '',
         ],
         rows,
@@ -1446,7 +1435,7 @@ function variations() {
       row(button('Add ' + name, () => add(['']), '', 'plus')),
     );
   }
-  return stack(row(formula, hint('Width and length are optional.')), group(true), hr(), group(false));
+  return stack(row(formula, hint('Enter each measurement manually and choose its unit. Leave unused measurements blank.')), group(true), hr(), group(false));
 }
 function pictures() {
   const s = state,
@@ -1826,7 +1815,6 @@ function pricing() {
     ),
     grid(
       field('Stock per variation', stock, true),
-      box('Height / depth (mm)', s, 'depth', 'Optional', false, decimal),
     ),
     table([s.axis1, 'Price (£)', 'Weight (kg)', 'Sale (£)'], offerRows),
     el(
@@ -1870,6 +1858,13 @@ function axesError() {
     const names = arr.map((x) => trim(x.name).toLowerCase());
     if (!names.every(Boolean) || !unique(names))
       return 'Add unique ' + name + ' values and remove empty rows.';
+  }
+  for (const a of s.a) {
+    for (const key of ['length','width','height']) {
+      if (!trim(a[key])) continue;
+      if (!sizeUnits.includes(a[key+'Unit'])) return 'Choose a unit for ' + key + ' on ' + a.name + '.';
+      if (!(Number(a[key]) > 0)) return 'Enter a positive ' + key + ' for ' + a.name + '.';
+    }
   }
   if (s.a.length * s.b.length > 1000) return 'Use up to 1,000 combinations per listing.';
 }
@@ -2193,7 +2188,6 @@ function fromJSON(data) {
   };
   const detail = (r, id) => trim(r.technical_detail?.find((d) => d.detail_id === id)?.value);
   s.material = detail(rows[0], 11);
-  s.depth = detail(rows[0], 3);
   let shared = true;
   for (const r of rows) {
     const a = get(s.a, trim(r.variant_1.name)),
@@ -2217,8 +2211,15 @@ function fromJSON(data) {
     if (v.extra !== b.extra) s.galleryMode = 'each';
     b.colour ??= detail(r, 274);
     if (b.colour !== detail(r, 274)) v.colour = detail(r, 274);
-    a.width ??= detail(r, 1);
-    a.length ??= detail(r, 2);
+    for (const [id,key] of [[1,'width'],[2,'length'],[3,'height']]) {
+      const d = r.technical_detail?.find(x => x.detail_id === id);
+      const value = trim(d?.value), unit = sizeUnit(d?.unit);
+      if (unit && !sizeUnits.includes(unit)) throw Error('Unsupported ' + key + ' unit for ' + a.name);
+      if (a[key] !== undefined && (a[key] !== value || a[key+'Unit'] !== unit))
+        throw Error('Different ' + key + ' measurements for ' + a.name + '. Use one measurement per size.');
+      a[key] = value;
+      a[key+'Unit'] = unit;
+    }
     for (const [k, value] of [
       ['price', trim(offer.price)],
       ['weight', detail(r, 145)],
@@ -2951,6 +2952,8 @@ td:first-child {
   min-width: 112px;
   overflow-wrap: anywhere;
 }
+.measureField { display: grid; gap: 5px; min-width: 96px; }
+.measureField select { width: 100%; padding: 8px 10px; }
 td input {
   min-width: 92px;
   padding: 9px 10px;
